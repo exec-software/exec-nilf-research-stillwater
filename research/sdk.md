@@ -738,6 +738,38 @@ python3 -m hive.recover trial.hivejournal --snapshot 2
   or external files. Keep SQLite companion files alongside it after a crash
   so SQLite can recover an interrupted transaction. Only resume trusted code.
 
+### Compare graph revisions
+
+Compare two files, or select one graph in a saved project. These commands
+index the sources with `nilassembler` without compiling or starting a VM.
+
+```sh
+python3 -m hive before.hvb --diff after.hvb --limit 8
+python3 -m hive.recover trial.hivejournal --snapshot 2 --graph caption.hvb
+```
+
+The journal command compares the selected revision (default latest) with
+its previous retained revision. Pass `--compare ID` to choose a different
+baseline. Both revisions must contain the requested project path. Omit
+`--graph` to get just the file summary without needing the assembler.
+
+In Python, call `before.diff(after, limit=8)` on two `Source` objects or
+`journal.diff("caption.hvb", before=1, after=2)` on a `LiveJournal`. Omitting
+`after` selects the latest revision. The journal CLI puts the report under
+`graph`. Each entry in `changes` identifies a function and node ID. A missing
+side is `null` for an insertion or removal. Changing the length of a literal
+does not mark the enclosing branches or later nodes as edited.
+
+* `changed` compares the complete sources. Check `outside_graph` and
+  `reordered` even when `total` is zero. Declarations or sibling order can
+  change without changing a node's own operands.
+* `total` counts changed nodes. A positive `limit` bounds returned records
+  (default 32). Check `truncated` before treating the list as complete.
+  Each side shows up to 16 input IDs and adds `input_count` for longer lists.
+* Reports show text byte counts and omit literal text and raw assembly.
+  `payload_changed` flags a difference when both displayed summaries look
+  identical. Names, numeric values and graph connections remain visible.
+
 ### Inspect and tune state
 
 At a completed frame request up to 64 exact names with

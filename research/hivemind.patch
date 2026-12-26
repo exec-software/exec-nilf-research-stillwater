@@ -21,7 +21,7 @@ index b1ffd05237b1e369b4957c3b921c1c8fc5478a17..9fcac009c755681c6f26e0f130949de4
 +*.hivejournal
 +*.hivejournal-*
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..2304241e0c395868533c492533781cc3dc4c2649 100644
+index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..f60488c8b4ae7b0e2fbc9a97d0d1efb4b07f8def 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
@@ -56,7 +56,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..2304241e0c395868533c492533781cc3
  
  if(BUILD_TESTING)
      add_executable(nil_console_input_state_tests tests/console_input_state_tests.cpp)
-@@ -1343,6 +1359,56 @@ if(BUILD_TESTING)
+@@ -1343,6 +1359,57 @@ if(BUILD_TESTING)
              COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/niltest_process_contract.py"
                  --tester $<TARGET_FILE:niltest> --cxx "${CMAKE_C_COMPILER}")
          set_tests_properties(niltest.process-contract PROPERTIES LABELS "testing;process" TIMEOUT 240)
@@ -69,6 +69,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..2304241e0c395868533c492533781cc3
 +        set(HIVE_ROUTES --compiler $<TARGET_FILE:nilcompiler>
 +            --interpreter $<TARGET_FILE:nilinterpreter> --llvm "${NIL_ENABLE_LLVM}")
 +        set(HIVE_TOOLS ${HIVE_ROUTES} --assembler $<TARGET_FILE:nilassembler>)
++        add_hive_test(diff diff ${HIVE_TOOLS})
 +        add_hive_test(roundtrip roundtrip --assembler $<TARGET_FILE:nilassembler>)
 +        add_hive_test(analysis analysis --compiler $<TARGET_FILE:nilcompiler>)
 +        add_hive_test(objects objects ${HIVE_TOOLS})
@@ -113,7 +114,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..2304241e0c395868533c492533781cc3
          # Matrix execution conformance: each page lowers to NIL and runs on the
          # interpreter with exact expected output. Acceptance is covered by the
          # lexer test; this checks that the lowering means what the surface says.
-@@ -2280,17 +2346,15 @@ if(BUILD_TESTING)
+@@ -2280,17 +2347,15 @@ if(BUILD_TESTING)
                  --routes llvm-jit,llvm-aot
              )
          endforeach()
@@ -317,10 +318,10 @@ index 3bd9afa32f24ab7d7f987579dff735a2fc618347..ddfd446967d86eef1f0375ba5cc29f73
  These interpreter connections use the implemented Windows named-pipe or Unix
 diff --git a/hive/README.md b/hive/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..62d3c78febba6a822ca421e6b2297c50f0149d3c
+index 0000000000000000000000000000000000000000..0d423a59c9af3948cb37dd8e55bf1a52d21736a0
 --- /dev/null
 +++ b/hive/README.md
-@@ -0,0 +1,836 @@
+@@ -0,0 +1,868 @@
 +# Hivemind
 +
 +Hivemind is a binary source frontend for NIL. A module is a stream of
@@ -1061,6 +1062,38 @@ index 0000000000000000000000000000000000000000..62d3c78febba6a822ca421e6b2297c50
 +  or external files. Keep SQLite companion files alongside it after a crash
 +  so SQLite can recover an interrupted transaction. Only resume trusted code.
 +
++### Compare graph revisions
++
++Compare two files, or select one graph in a saved project. These commands
++index the sources with `nilassembler` without compiling or starting a VM.
++
++```sh
++python3 -m hive before.hvb --diff after.hvb --limit 8
++python3 -m hive.recover trial.hivejournal --snapshot 2 --graph caption.hvb
++```
++
++The journal command compares the selected revision (default latest) with
++its previous retained revision. Pass `--compare ID` to choose a different
++baseline. Both revisions must contain the requested project path. Omit
++`--graph` to get just the file summary without needing the assembler.
++
++In Python, call `before.diff(after, limit=8)` on two `Source` objects or
++`journal.diff("caption.hvb", before=1, after=2)` on a `LiveJournal`. Omitting
++`after` selects the latest revision. The journal CLI puts the report under
++`graph`. Each entry in `changes` identifies a function and node ID. A missing
++side is `null` for an insertion or removal. Changing the length of a literal
++does not mark the enclosing branches or later nodes as edited.
++
++* `changed` compares the complete sources. Check `outside_graph` and
++  `reordered` even when `total` is zero. Declarations or sibling order can
++  change without changing a node's own operands.
++* `total` counts changed nodes. A positive `limit` bounds returned records
++  (default 32). Check `truncated` before treating the list as complete.
++  Each side shows up to 16 input IDs and adds `input_count` for longer lists.
++* Reports show text byte counts and omit literal text and raw assembly.
++  `payload_changed` flags a difference when both displayed summaries look
++  identical. Names, numeric values and graph connections remain visible.
++
 +### Inspect and tune state
 +
 +At a completed frame request up to 64 exact names with
@@ -1185,10 +1218,10 @@ index 0000000000000000000000000000000000000000..5b02b52550b141e52c6119a751d6619c
 +           "scope", "show", "state", "struct", "test", "tuple_", "unit"]
 diff --git a/hive/__main__.py b/hive/__main__.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..9cea83e5e7d2c477dc42cf0f38eb668f50ca7a33
+index 0000000000000000000000000000000000000000..fe859a9ac08a2599f5bc308da387fd03f1984727
 --- /dev/null
 +++ b/hive/__main__.py
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,97 @@
 +"""Query or edit one graph record, with machine-readable output."""
 +
 +import argparse
@@ -1209,6 +1242,7 @@ index 0000000000000000000000000000000000000000..9cea83e5e7d2c477dc42cf0f38eb668f
 +    position.add_argument("--offset", type=int, help="zero-based diagnostic byte offset")
 +    position.add_argument("--line", type=int, help="one-based NIL runtime or debugger location")
 +    actions = parser.add_mutually_exclusive_group()
++    actions.add_argument("--diff", type=Path, metavar="OTHER", help="compare two graphs by function and node ID")
 +    actions.add_argument("--int", type=int)
 +    actions.add_argument("--raw", type=Path, help="read literal bytes directly from a file")
 +    actions.add_argument("--call", help="redirect an existing call, retaining arguments")
@@ -1218,7 +1252,7 @@ index 0000000000000000000000000000000000000000..9cea83e5e7d2c477dc42cf0f38eb668f
 +    actions.add_argument("--slice", choices=("up", "down"),
 +                         help="trace dependencies (up) or consumers (down)")
 +    parser.add_argument("--effects", action="store_true", help="include effect edges in the slice")
-+    parser.add_argument("--limit", type=int, help="cap slice nodes and edges separately (default 32)")
++    parser.add_argument("--limit", type=int, help="cap change records or slice nodes and edges (default 32)")
 +    publish = parser.add_mutually_exclusive_group()
 +    publish.add_argument("-o", type=Path, help="write a new sibling .hvb file")
 +    publish.add_argument("--apply", action="store_true", help="publish the checked edit in place")
@@ -1231,8 +1265,12 @@ index 0000000000000000000000000000000000000000..9cea83e5e7d2c477dc42cf0f38eb668f
 +        parser.error("an edit needs a function and node ID")
 +    if args.slice and args.id is None and not locating:
 +        parser.error("a slice needs a function and node ID")
-+    if not args.slice and (args.effects or args.limit is not None):
-+        parser.error("--effects and --limit require --slice")
++    if args.diff is not None and (locating or args.function is not None):
++        parser.error("--diff compares entire source files")
++    if args.effects and not args.slice:
++        parser.error("--effects requires --slice")
++    if args.limit is not None and not args.slice and args.diff is None:
++        parser.error("--limit requires --slice or --diff")
 +    if (args.apply or args.o is not None) and not editing:
 +        parser.error("publication requires an edit")
 +    try:
@@ -1242,7 +1280,9 @@ index 0000000000000000000000000000000000000000..9cea83e5e7d2c477dc42cf0f38eb668f
 +            if location is None:
 +                raise ValueError("location is outside graph instructions")
 +            args.function, args.id = location["function"], location["node"]
-+        if args.function is None:
++        if args.diff is not None:
++            result = source.diff(Source(args.diff), limit=32 if args.limit is None else args.limit)
++        elif args.function is None:
 +            result = {"functions": source.functions()}
 +        elif args.id is None:
 +            result = {"nodes": [[n["id"], n["name"][2:]] for n in source.nodes(args.function)]}
@@ -1980,10 +2020,10 @@ index 0000000000000000000000000000000000000000..f5e19db06f62dae5e212059378543543
 +    sys.exit(main())
 diff --git a/hive/editor.py b/hive/editor.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..95401824954b0495e2bc220248edbc529bb34f03
+index 0000000000000000000000000000000000000000..a1407119a8b3e0ad23b0542e82f35a08245759fb
 --- /dev/null
 +++ b/hive/editor.py
-@@ -0,0 +1,512 @@
+@@ -0,0 +1,604 @@
 +"""Snapshot-based Hivemind edits, checked by the same compiler as a build.
 +
 +Use Source(path).edit("main", {2: 9}).save() for a checked constant edit.
@@ -2240,6 +2280,98 @@ index 0000000000000000000000000000000000000000..95401824954b0495e2bc220248edbc52
 +        elif op == "g_handler":
 +            info["type"] = _string(data, cursor)
 +        return info
++
++    def _diff_index(self):
++        """Split each instruction around child regions, preserving its own operands."""
++        for name in self._functions:
++            self._graph(name)  # A stable ID only identifies a node in one definition.
++        data = memoryview(self._data)
++        outside, cursor = [], 0
++        parents, regions, locations, order = [], {}, {}, {}
++        for record in self._nodes:
++            while parents and parents[-1]["end"] <= record["offset"]:
++                parents.pop()
++            if record["name"] == "graph":
++                outside.append(data[cursor:record["offset"]])
++                cursor = record["end"]
++            elif record["name"] == "g_region":
++                # Empty arms still have an ordinal. Some instructions have
++                # metadata between regions, so retain every gap separately.
++                parent = parents[-1]
++                arms = regions.setdefault(parent["offset"], [])
++                locations[record["offset"]] = (parent["id"], len(arms))
++                arms.append(record)
++            if "id" in record:
++                scope = locations.get(parents[-1]["offset"])
++                locations[record["offset"]] = scope
++                order.setdefault((record["function"], scope), []).append(record["id"])
++            parents.append(record)
++        outside.append(data[cursor:])
++
++        def own(record):
++            start = record["offset"]
++            parts = []
++            for arm in regions.get(start, ()):
++                parts.append(data[start:arm["offset"]])
++                start = arm["end"]
++            parts.append(data[start:record["end"]])
++            return locations[record["offset"]], parts
++
++        nodes = {(n["function"], n["id"]): (n, own(n)) for n in self._nodes if "id" in n}
++        return nodes, order, outside
++
++    def _diff_node(self, entry):
++        if entry is None:
++            return None
++        n, (region, _) = entry
++        op = n["name"][2:]
++        result = {"op": op, "inputs": tuple(n["inputs"][:16])}
++        if len(n["inputs"]) > 16:
++            result["input_count"] = len(n["inputs"])
++        if "effect" in n:
++            result["effect"] = n["effect"]
++        if region is not None:
++            result["region"] = region
++        # Keep raw strings, assembly and opaque payloads out of the report.
++        if op in ("int", "real", "bool", "text", "binary", "unary", "live",
++                  "call", "apply", "invoke", "method", "do_method", "get_global", "set_global"):
++            result.update(self._details(n))
++        return result
++
++    def diff(self, other, *, limit=32):
++        """Compare two indexed snapshots by function and ID without compiling or saving."""
++        if not isinstance(other, Source):
++            raise TypeError("compare with another Hivemind Source")
++        if type(limit) is not int or limit < 1:
++            raise ValueError("diff limit must be a positive integer")
++        left, old_order, old_outer = self._diff_index()
++        right, new_order, new_outer = other._diff_index()
++        changes, total = [], 0
++        for name, key in sorted(left.keys() | right.keys()):
++            old, new = left.get((name, key)), right.get((name, key))
++            if old and new and old[1] == new[1]:
++                continue
++            total += 1
++            if len(changes) < limit:
++                before, after = self._diff_node(old), other._diff_node(new)
++                item = {"function": name, "id": key, "before": before, "after": after}
++                if before == after:
++                    item["payload_changed"] = True
++                changes.append(item)
++
++        # Pure reordering changes bytes without changing any instruction.
++        # Insertion/removal alone does not reorder the surviving siblings.
++        reordered = False
++        for scope in old_order.keys() & new_order.keys():
++            a, b = old_order[scope], new_order[scope]
++            if a != b:
++                shared = set(a).intersection(b)
++                if [i for i in a if i in shared] != [i for i in b if i in shared]:
++                    reordered = True
++                    break
++        return {"changed": self._data != other._data, "total": total,
++                "truncated": total > len(changes), "changes": changes,
++                "outside_graph": old_outer != new_outer, "reordered": reordered}
 +
 +    def slice(self, function, key, direction="up", *, effects=False, limit=32):
 +        """Breadth-first dependencies (up) or users (down), capped at limit
@@ -3173,10 +3305,10 @@ index 0000000000000000000000000000000000000000..1dc411839b0e2fd84e6d624771cc33af
 +    return node(0x98, field(binder), emit(predicate), b"" if guard is None else emit(guard))
 diff --git a/hive/journal.py b/hive/journal.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..72b665caf4711ab623134a6bb720894d420fac0a
+index 0000000000000000000000000000000000000000..b733aade693555a74913bdba12deb5102159f408
 --- /dev/null
 +++ b/hive/journal.py
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,296 @@
 +"""Optional, transactional source history for LiveBuffer. Opening a reader runs no code."""
 +
 +from __future__ import annotations
@@ -3187,6 +3319,7 @@ index 0000000000000000000000000000000000000000..72b665caf4711ab623134a6bb720894d
 +import os
 +from pathlib import Path
 +import stat
++import tempfile
 +from types import MappingProxyType
 +
 +from .stream import LiveBuffer, _check_names, _freeze, _name
@@ -3347,6 +3480,21 @@ index 0000000000000000000000000000000000000000..72b665caf4711ab623134a6bb720894d
 +            raise KeyError(f"unknown or expired journal revision {snapshot!r}")
 +        return MappingProxyType({name: self._blobs[key]
 +                                 for name, key in zip(self._names, self._refs[snapshot])})
++
++    def diff(self, path, before, after=None, *, limit=32, assembler=None):
++        """Index one archived HVB in two revisions using the SDK assembler only."""
++        from .editor import Source
++        name = _name(path)
++        if not name.lower().endswith(".hvb"):
++            raise ValueError("expected a .hvb project path")
++        versions = self.files(before)[name], self.files(after)[name]
++        with tempfile.TemporaryDirectory(prefix="hive-diff-") as root:
++            sources = []
++            for filename, data in zip(("before.hvb", "after.hvb"), versions):
++                local = Path(root) / filename
++                local.write_bytes(data)
++                sources.append(Source(local, assembler=assembler))
++            return sources[0].diff(sources[1], limit=limit)
 +
 +    def freeze(self, new_directory, snapshot=None):
 +        """Export an entire checked project without executing it."""
@@ -4054,10 +4202,10 @@ index 0000000000000000000000000000000000000000..a23b8c798d6c03a019feb0b062b9fd53
 +    sys.exit(main())
 diff --git a/hive/recover.py b/hive/recover.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..775f4ea010b4592dd1e017b0a4e12d7ffd4920e5
+index 0000000000000000000000000000000000000000..8ea04a46f36f144de44f08c48b7e183220d2ff12
 --- /dev/null
 +++ b/hive/recover.py
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,69 @@
 +"""Inspect a Hivemind source journal or export a revision without starting the VM."""
 +
 +import argparse
@@ -4073,7 +4221,7 @@ index 0000000000000000000000000000000000000000..775f4ea010b4592dd1e017b0a4e12d7f
 +        self.exit(2, json.dumps({"error": message}) + "\n")
 +
 +
-+def inspect(journal, snapshot=None):
++def inspect(journal, snapshot=None, *, compare=None):
 +    history = journal.history
 +    if not history:
 +        raise ValueError("journal contains no accepted revisions")
@@ -4082,7 +4230,9 @@ index 0000000000000000000000000000000000000000..775f4ea010b4592dd1e017b0a4e12d7f
 +    files = journal.files(snapshot)
 +    index = history.index(snapshot)
 +    previous = history[index - 1] if index else None
-+    before = journal.files(previous) if index else {}
++    if compare is not None:
++        previous = compare
++    before = journal.files(previous) if previous is not None else {}
 +    changes = []
 +    for path in sorted(before.keys() | files.keys()):
 +        old, new = before.get(path), files.get(path)
@@ -4097,12 +4247,23 @@ index 0000000000000000000000000000000000000000..775f4ea010b4592dd1e017b0a4e12d7f
 +    parser = _Parser(description=__doc__, allow_abbrev=False)
 +    parser.add_argument("journal", type=Path)
 +    parser.add_argument("--snapshot", type=int, metavar="ID", help="retained revision (default latest)")
++    parser.add_argument("--compare", type=int, metavar="ID", help="override the earlier revision")
++    parser.add_argument("--graph", metavar="PATH", help="compare one .hvb by node ID using nilassembler")
++    parser.add_argument("--limit", type=int, help="cap graph change records (default 32)")
 +    parser.add_argument("--freeze", type=Path, metavar="NEW_DIRECTORY",
 +                        help="export all selected project files into a new directory")
 +    args = parser.parse_args()
++    if args.limit is not None and not args.graph:
++        parser.error("--limit requires --graph")
 +    try:
 +        journal = LiveJournal(args.journal)
-+        result = inspect(journal, args.snapshot)
++        result = inspect(journal, args.snapshot, compare=args.compare)
++        if args.graph is not None:
++            if result["previous"] is None:
++                raise ValueError("select a second retained revision with --compare")
++            result["graph"] = {"path": args.graph, **journal.diff(
++                args.graph, result["previous"], result["snapshot"],
++                limit=32 if args.limit is None else args.limit)}
 +        if args.freeze is not None:
 +            result["frozen"] = str(journal.freeze(args.freeze, snapshot=result["snapshot"]))
 +    except (KeyError, OSError, RuntimeError, ValueError) as exc:
@@ -14055,6 +14216,199 @@ index 0000000000000000000000000000000000000000..8fdf43e86250e4ef210ba5bd87e8eab6
 +
 +if __name__ == "__main__":
 +    main()
+diff --git a/tests/hive/diff.py b/tests/hive/diff.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d46deb6905ee045884ffc34f9cb48c8e4c9084b
+--- /dev/null
++++ b/tests/hive/diff.py
+@@ -0,0 +1,187 @@
++#!/usr/bin/env python3
++"""Compare two immutable Hivemind graphs by operation identity, independent of offsets."""
++
++import argparse
++import hashlib
++import json
++from pathlib import Path
++import sys
++import tempfile
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++from hive import Binary, Graph, Source, kernel, module, show
++from hive.graph import OP, instruction, uint
++from hive.hvb import field, node
++from hive.samples.generate import multiply
++
++
++def fails(kind, operation):
++    try:
++        operation()
++    except kind:
++        return
++    raise AssertionError(f"expected {kind}")
++
++
++def single(diff, function, key):
++    assert diff["changed"] and not diff["outside_graph"] and not diff["truncated"], diff
++    assert diff["total"] == len(diff["changes"]) == 1, diff
++    change, = diff["changes"]
++    assert (change["function"], change["id"]) == (function, key), change
++    return change["before"], change["after"]
++
++
++def nested_text(start):
++    # The first text node is in a choice inside another choice. Growing it
++    # shifts both enclosing region ends, the sibling arms and the final print.
++    g = Graph()
++    old = b"copper"
++    word = g.choose(True, lambda: g.choose(False, lambda: old, lambda: b"jackal"),
++                    lambda: b"osprey")
++    g.print(word)
++    g.ret(0)
++    source = start(bytes(g))
++    for replacement in (b"indigo", b"marsh\0\xff" + b"reed" * 48):
++        candidate = source.edit("main", {3: replacement})
++        report = source.diff(candidate)
++        before, after = single(report, "main", 3)
++        for node, data in ((before, old), (after, replacement)):
++            assert node["op"] == "text" and node["bytes"] == len(data)
++            encoded = json.dumps(report)
++            assert data[:5].decode("ascii") not in encoded
++            assert hashlib.sha256(data).hexdigest() not in encoded
++            assert not {"value", "text", "payload", "hash", "digest"} & node.keys()
++        if len(replacement) == len(old):
++            assert len(bytes(source)) == len(bytes(candidate))
++            assert report["changes"][0]["payload_changed"]
++        else:
++            assert candidate.node("main", 12)["offset"] > source.node("main", 12)["offset"]
++    assert source.path.read_bytes() == bytes(source) == bytes(g)
++
++
++def edges(start):
++    source = start(multiply())
++    # Only the consumer changes. A producer's derived list of users is not an edit.
++    before, after = single(source.diff(source.rewire("main", 3, 1, 1)), "main", 3)
++    assert tuple(before["inputs"]) == (1, 2) and tuple(after["inputs"]) == (1, 1)
++    before, after = single(source.diff(source.edit("main", {3: Binary("+", 1, 2)})), "main", 3)
++    assert (before["operator"], after["operator"]) == ("*", "+")
++
++    def tap(x):
++        show(x)
++        return x + 1
++
++    # A splice preserves the old IDs but inserts 7..9 ahead of 3 in wire order.
++    # The next print keeps its data input and gains an effect predecessor.
++    candidate = source.splice("main", 3, 1, tap)
++    forward = source.diff(candidate)
++    changes = {item["id"]: item for item in forward["changes"]}
++    assert forward["total"] == 5 and set(changes) == {3, 4, 7, 8, 9}, forward
++    assert not forward["outside_graph"] and not forward["reordered"]
++    assert all(changes[k]["before"] is None for k in (7, 8, 9))
++    assert tuple(changes[3]["after"]["inputs"]) == (1, 9)
++    assert changes[4]["before"]["effect"] == 0 and changes[4]["after"]["effect"] == 7
++    reverse = candidate.diff(source)
++    assert reverse["total"] == 5
++    for item in reverse["changes"]:
++        opposite = changes[item["id"]]
++        assert (item["before"], item["after"]) == (opposite["after"], opposite["before"])
++
++
++def named_calls(start):
++    def document(target):
++        g = Graph()
++        result = g.call(target, amount=7)
++        g.ret(result)
++        return start(bytes(g))
++
++    before, after = single(document("scale").diff(document("shift")), "main", 2)
++    assert before["op"] == after["op"] == "apply"
++    assert (before["target"], after["target"]) == ("scale", "shift")
++
++
++def regions(start):
++    # Keep every ID and instruction byte constant. Moving a literal across
++    # arms changes its region, while swapping two siblings changes only order.
++    def literal(key):
++        return instruction("g_int", key, uint(2 * key))
++
++    def graph(left, right, first, second):
++        body = node(OP["graph"], b"\x01", instruction("g_bool", 1, b"\x01"),
++                    instruction("g_branch", 4, b"\x00\x01",
++                                node(OP["g_region"], literal(left)),
++                                node(OP["g_region"], literal(right))),
++                    literal(first), literal(second), instruction("g_ret", 7, b"\x04\x05"))
++        return start(node(OP["function_decl"], field("main"), field("i32"), body))
++
++    source = graph(2, 3, 5, 6)
++    swapped = source.diff(graph(3, 2, 5, 6))
++    assert swapped["changed"] and not swapped["reordered"] and not swapped["outside_graph"]
++    assert swapped["total"] == 2
++    assert {item["id"]: (tuple(item["before"]["region"]), tuple(item["after"]["region"]))
++            for item in swapped["changes"]} == {2: ((4, 0), (4, 1)), 3: ((4, 1), (4, 0))}
++    moved = source.diff(graph(2, 3, 6, 5))
++    assert moved["changed"] and moved["reordered"] and not moved["outside_graph"]
++    assert moved["total"] == 0 and moved["changes"] == []
++
++
++def bounds(start):
++    g = Graph()
++    for i in range(40):
++        g(i)
++    g.ret(0)
++    source = start(bytes(g))
++    candidate = source.edit("main", {i: i + 1000 for i in range(1, 41)})
++    all_changes = source.diff(candidate, limit=40)
++    assert not all_changes["truncated"] and len(all_changes["changes"]) == 40
++    for report, count in ((source.diff(candidate), 32), (source.diff(candidate, limit=2), 2)):
++        assert report["total"] == 40 and report["truncated"]
++        assert report["changes"] == all_changes["changes"][:count]
++    for limit in (True, 0, -1, 1.5):
++        fails(ValueError, lambda: source.diff(candidate, limit=limit))
++
++
++def declarations(start):
++    # Each function has its own ID space. Reuse one file path to verify that
++    # comparison uses the captured bytes, even after the file has changed.
++    def helper(name, arg, increment):
++        return kernel(name, [arg], lambda x: x + increment)
++
++    def document(header="coast", parameter="p", amount=7):
++        return module(header) + helper("west", "x", 5) + helper("east", parameter, amount)
++
++    source = start(document())
++    same = source.diff(start(document()))
++    assert not same["changed"] and not same["outside_graph"] and not same["truncated"]
++    assert same["total"] == 0 and same["changes"] == []
++    before, after = single(source.diff(start(document(amount=19))), "east", 2)
++    assert (before["value"], after["value"]) == (7, 19)
++    for data in (document(header="new_coast"), document(parameter="distance")):
++        result = source.diff(start(data))
++        assert result["changed"] and result["outside_graph"]
++        assert result["total"] == 0 and result["changes"] == []
++    ambiguous = start(document() + helper("east", "z", 1))
++    fails((KeyError, ValueError), lambda: source.diff(ambiguous))
++    fails((KeyError, ValueError), lambda: ambiguous.diff(source))
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    for tool in ("compiler", "assembler", "interpreter"):
++        parser.add_argument("--" + tool, required=True, type=Path)
++    parser.add_argument("--llvm", choices=("ON", "OFF"), required=True)
++    args = parser.parse_args()
++    tools = dict(compiler=args.compiler.resolve(strict=True), assembler=args.assembler.resolve(strict=True))
++    with tempfile.TemporaryDirectory(prefix="hive diff ") as folder:
++        path = Path(folder) / "snapshot.hvb"
++
++        def start(data):
++            path.write_bytes(data)
++            return Source(path, **tools)
++
++        for check in (nested_text, edges, named_calls, regions, bounds, declarations):
++            check(start)
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/tests/hive/editor_integration.py b/tests/hive/editor_integration.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..528e14bb366a3f3a1051e14930f6e65ef2f918c2
@@ -18050,10 +18404,10 @@ index 0000000000000000000000000000000000000000..14a9e90dd20035eb9a33348e36b22c23
 +    main()
 diff --git a/tests/hive/recover_cli.py b/tests/hive/recover_cli.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..6ce8e210fd822b5410480f71e78b34a8f5947440
+index 0000000000000000000000000000000000000000..6a577aee08b0aff8b302e50daa0d606e3b38239b
 --- /dev/null
 +++ b/tests/hive/recover_cli.py
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,115 @@
 +#!/usr/bin/env python3
 +"""Inspect and freeze checked sources using only the packaged Python SDK."""
 +
@@ -18085,14 +18439,24 @@ index 0000000000000000000000000000000000000000..6ce8e210fd822b5410480f71e78b34a8
 +            live.push("main.ny", main.replace(b"total, 3", f"total, {n}".encode()), timeout=15)
 +        assert live.revision == 3
 +
++    # The optional graph report needs only the assembler. A changed
++    # literal of the same byte length still has to appear in the report.
++    trail = root / "graphs.db"
++    with LiveBuffer("main.ny", files, sdk=sdk, journal=trail, stdout=subprocess.DEVNULL) as live:
++        live.wait(timeout=15)
++        edit = live.source("accumulator.hvb").edit("advance", {3: 3})
++        live.push("accumulator.hvb", edit, timeout=15)
++        live.restore(1, timeout=15)
++    assembler = (sdk / "nilassembler").resolve()
++
 +    # Leave hive.zip as the only SDK file and run outside the source tree.
 +    for tool in sdk.glob("nil*"):
 +        tool.unlink()
 +    saved = journal.read_bytes()
 +
-+    def run(*args, status=0):
-+        result = subprocess.run([sys.executable, "-B", "-m", "hive.recover", *args], cwd=root,
-+                                env=dict(os.environ, PATH="", PYTHONPATH=str(sdk / "hive.zip")),
++    def run(*args, status=0, module="hive.recover"):
++        result = subprocess.run([sys.executable, "-B", "-m", module, *args], cwd=root,
++                                env=dict(os.environ, PATH="", NIL_SDK=str(sdk), PYTHONPATH=str(sdk / "hive.zip")),
 +                                capture_output=True, timeout=10)
 +        assert result.returncode == status, result
 +        if status:
@@ -18119,6 +18483,26 @@ index 0000000000000000000000000000000000000000..6ce8e210fd822b5410480f71e78b34a8
 +    run(root / "missing", status=1)
 +    assert not (root / "expired").exists() and not (root / "missing").exists()
 +    assert journal.read_bytes() == saved
++    opts = ("--graph", "accumulator.hvb")
++    run(trail, *opts, status=1)  # No assembler installed.
++    (sdk / "nilassembler").symlink_to(assembler)
++    report = run(trail, "--snapshot", "2", *opts)
++    change, = report["graph"]["changes"]
++    assert change["function"] == "advance" and change["id"] == 3
++    assert (change["before"]["value"], change["after"]["value"]) == (2, 3)
++    assert report["changes"][0]["before"] == report["changes"][0]["after"]
++    assert run(trail, "--compare", "1", *opts)["graph"]["total"] == 0
++    run(trail, "--snapshot", "1", *opts, status=1)
++    run(trail, "--compare", "99", status=1)
++    run(trail, "--graph", "main.ny", status=1)
++    run(trail, "--graph", "../bad.hvb", status=1)
++    run(trail, "--limit", "1", status=2)
++    run(trail, *opts, "--limit", "0", status=1)
++    edited = root / "edited.hvb"
++    edited.write_bytes(bytes(edit))
++    direct = run(host / "accumulator.hvb", "--diff", edited, "--limit", "1", module="hive")
++    assert direct["changes"] == [change] and direct["total"] == 1
++    assert not direct["outside_graph"] and not direct["reordered"]
 +
 +
 +def main():

@@ -168,6 +168,11 @@ with **Greetings from Windfall at sunrise, Mira!** The driver types `Zoë 雪`
 and selects sunset again. The journal records the reopened sources as
 revision 4. Running `--resume "$journal"` again uses that latest revision.
 
+To [compare graph nodes](research/sdk.md#compare-graph-revisions), run
+`python3 -m hive.recover "$journal" --snapshot 2 --graph caption.hvb`.
+The SDK assembler finds one edit in `postcard`. Node 3 changed from a
+10-byte string to an 8-byte string. The report omits the text itself.
+
 Use a private local folder for long-term storage. The journal contains
 the full source files in plaintext. It leaves out form input and VM state.
 With Python's SQLite support and the SDK on `PYTHONPATH`, you can
