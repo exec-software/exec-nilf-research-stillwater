@@ -1,0 +1,154 @@
+# Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
+"""Run Stillwater in one Djinn session. Refresh the preview only on completed frames."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+SDK = Path(os.environ.get("NIL_SDK") or ROOT.parent / "exec-nil-framework").expanduser().resolve()
+sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(SDK / "hive.zip" if (SDK / "hive.zip").is_file() else SDK))
+
+from frame_io import read_frame
+from hive import LiveError, LiveSession
+
+
+def scene_args(frame, seed, camera, scale):
+    return ["--live", str(frame), str(seed), str(camera), str(scale)]
+
+
+def launch(project, frame, seed, camera, scale, *, djinn=None):
+    return LiveSession(
+        project=project,
+        sdk=SDK,
+        djinn=djinn,
+        source="code/terrain/trail.hvb",
+        probe=("centerline", 6),
+        args=scene_args(frame, seed, camera, scale),
+        # Keep stdout exclusively for the headless client's JSON stream.
+        stdout=sys.stderr,
+    )
+
+
+def observations(session, frame, scale, timeout=0, *, display=None):
+    """Deliver a frame only once the renderer has reached its next boundary."""
+    event = session.read(timeout)
+    if event is None:
+        return
+    yield event
+    if event["event"] != "waiting":
+        return
+    if "exitCode" in event:
+        yield {"event": "error", "status": event["exitCode"] or 1,
+               "message": f"Renderer returned before a frame (exit {event['exitCode']})"}
+        return
+    data = read_frame(frame, scale)
+    if display is not None:
+        display.frame(frame, data=data)
+        return
+    yield {"event": "frame", "generation": session.generation, "run": event.get("run", 1),
+           "pid": session.pid,
+           "path": str(frame), "sha256": hashlib.sha256(data).hexdigest(),
+           "bytes": len(data), "elapsed_ms": event.get("elapsed_ms")}
+
+
+def headless(session, frame, scale, limit):
+    seen = 0
+    while not session.done:
+        for event in observations(session, frame, scale, 0.25):
+            print(json.dumps(event, separators=(",", ":")), flush=True)
+            if event["event"] == "frame":
+                seen += 1
+                if limit and seen == limit:
+                    session.stop()
+            elif event["event"] == "error":
+                return event.get("status", 1)
+    return session.status or 0
+
+
+def desktop(root, session, frame, scale, view):
+    result = 0
+
+    def close(*_):
+        root.quit()
+
+    def poll():
+        nonlocal result
+        try:
+            for event in observations(session, frame, scale, display=view):
+                kind = event["event"]
+                view.event(event)
+                if kind == "error":
+                    result = event.get("status", 1)
+                    session.stop()
+                    return
+                if kind == "stopped":
+                    result = event["status"]
+                    return
+        except (LiveError, OSError, ValueError) as exc:
+            result = 1
+            view.event({"event": "error", "message": str(exc)})
+            session.stop()
+            return
+        root.after(35, poll)
+
+    # Reuse the running session. Its events arrive in the same poll loop as
+    # source edits, so a button callback never waits for the next frame.
+    view.set_renderer(lambda seed, camera: session.request_rerun(
+        args=scene_args(frame, seed, camera, scale)))
+    root.protocol("WM_DELETE_WINDOW", close)
+    root.bind("<Escape>", close)
+    root.after(0, poll)
+    root.mainloop()
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, default=37)
+    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--scale", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--headless", action="store_true", help="emit JSON lines without Tk")
+    parser.add_argument("--frames", type=int, help="stop after N completed frames in headless mode")
+    args = parser.parse_args(argv)
+    if not (0 <= args.seed <= 9999 and -128 <= args.camera <= 128):
+        parser.error("seed must be 0..9999 and camera must be -128..128")
+    if args.frames is not None and (not args.headless or args.frames < 1):
+        parser.error("--frames requires --headless and a positive count")
+    frame = ROOT / "artifacts/live.tga"
+    root = None
+    if not args.headless:
+        try:
+            import tkinter as tk
+            from preview_ui import Preview
+        except ImportError as exc:
+            parser.error(f"Tk unavailable. Use --headless. {exc}")
+        try:
+            root = tk.Tk()
+            view = Preview(root, seed=args.seed, camera=args.camera)
+        except tk.TclError as exc:
+            parser.error(f"Cannot open display. Use --headless. {exc}")
+    try:
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        with launch(ROOT, frame, args.seed, args.camera, args.scale) as session:
+            if args.headless:
+                return headless(session, frame, args.scale, args.frames)
+            return desktop(root, session, frame, args.scale, view)
+    except KeyboardInterrupt:
+        return 0
+    except (LiveError, OSError, ValueError) as exc:
+        print(json.dumps({"event": "error", "message": str(exc)}), file=sys.stderr)
+        return 1
+    finally:
+        if root is not None:
+            root.destroy()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

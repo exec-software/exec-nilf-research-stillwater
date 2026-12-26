@@ -1,0 +1,10 @@
+nildata 1
+object
+  schema is "djinn.dashboard.v1"
+  host is "127.0.0.1"
+  port is 8730
+  templateRoot is "djinn-http/web"
+  publicRoot is "djinn-http/web/public"
+  cdnRoot is "djinn-cdn"
+  secureCookies is false
+end object

@@ -1,0 +1,11 @@
+nildata 1
+object
+  schema is "nil.project.v1"
+  name is "stillwater"
+  entry is "code/terrain/main.hvb"
+  includePaths is an array
+    item is "code"
+    item is "code/terrain"
+  end array
+  outputDirectory is ".execute/djinn-void/stillwater"
+end object

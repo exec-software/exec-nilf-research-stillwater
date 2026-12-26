@@ -1,0 +1,18 @@
+book erosion
+
+read waves
+read contours
+inline hive "trail.hvb"
+
+!!! Cross the two ridge systems at different angles and wavelengths.
+public roughness receives u as override integer, depth as override integer, seed as override integer returns override integer begin paragraph
+    value broad is waves::wave with x being (u plus depth times 3 plus seed), w being 37
+    value fine is waves::wave with x being (u minus depth times 4 plus seed), w being 21
+    give (broad over 9) plus (fine over 7) minus 3
+end paragraph
+
+!!! Keep both the stone steps and the tree clearance on the same centerline.
+public path-distance receives u as override integer, depth as override integer returns override integer begin paragraph
+    value axis is centerline with depth being depth
+    give contours::distance with x being (u minus axis)
+end paragraph

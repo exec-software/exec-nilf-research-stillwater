@@ -1,0 +1,25 @@
+# Stillwater roadmap
+
+Updated December 25, 2026.
+
+## Verified in v1-rc.1
+
+| Area | Evidence |
+| --- | --- |
+| Hivemind source | The compiler consumes `code/terrain/main.hvb` directly. All four Hivemind files round-trip byte for byte through `nilassembler`. |
+| Mixed-language terrain | Linked NIL includes calls in all six directions between Hivemind, Ny and Matrix. Ny includes a wave phase from `fold.hvb` and Matrix includes a centerline from `trail.hvb`. |
+| Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
+| Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
+| Named state | The `--state` check adds a Ny setting beside the Hivemind frame counter. It verifies that a new default preserves the running value, a type change is rejected and a repaired edit renders in the same VM. |
+| Shared authoring API | `tools/sculpt.py` uses the shared framework modules. The SDK traces 20 functions using `@fn` and four tests using `@test`. The assembler reports 24 graph bodies and 17 assertions. Graph arrays and coordinate tuples drive the lookout and flock, and a byte array holds the TGA header. |
+| Execute starter kit | Setup verified the managed folders. The installed Djinn passed inspection, checking, test, build and run with the root manifest. |
+| Terrain and drawing | The renderer samples a staggered height grid and draws lit column faces, trees, a lookout and water reflections. Seed and horizontal camera controls change the resulting pixels. |
+| Rendering tests | All four embedded tests passed on both VM and native backends. Eight reference frames matched their pre-migration TGA files byte for byte on each backend, including both camera limits and all three scales. The verifier checks three complete reference frames, exact 2× expansion, invalid arguments and a failed output write. |
+| Binary integrity | Djinn records the digest of Hivemind source as raw bytes. Its isolated audit regression detected a one-byte edit after embedded NULs and still caught a text finding in a nested directory. |
+
+## Next experiments
+
+1. Add a second camera angle and test occlusion where the path meets the water. The current camera pans across a fixed isometric projection.
+2. Measure framebuffer allocation and draw time separately before choosing an optimization for larger scenes.
+
+For the inherited build tool's history, see [the original Djinn roadmap](https://github.com/exec-software/exec/blob/8269b4dd81143b5ae93544a9e5cd831b3ea39148/docs/roadmap.md).
