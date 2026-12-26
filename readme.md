@@ -9,7 +9,7 @@ preserving its form data.
 ![Stillwater at sunset, with a fire lookout above the pines and a sailboat crossing the lake](artifacts/stillwater.png)
 
 [Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) ·
-[Edit the landscape](#edit-the-landscape) · [Hivemind SDK](research/sdk.md) ·
+[Edit the landscape](#edit-the-landscape) · [Android](mobile/readme.md) · [Hivemind SDK](research/sdk.md) ·
 [Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
 ## How the landscape works
@@ -27,7 +27,7 @@ Each language calls functions in both of the others.
 Codex designed **Hivemind** for Execute Software to explore how a coding
 agent could inspect and change a single operation in a running program.
 A graph assigns each operation a stable number. A probe can follow that
-operation across edits. The compiler reads the four binary `.hvb` sources
+operation across edits. The compiler reads the binary `.hvb` sources
 in [the terrain module](code/terrain/) directly.
 
 ## Build the toolchain
@@ -127,6 +127,14 @@ running the source checks.
 ```python
 Source("code/terrain/trail.hvb").edit("centerline", {6: 164}).save()
 ```
+
+## Generate a scene on Android
+
+The [Android app](mobile/readme.md) renders the lake on the device with the
+NIL mobile kit. Tap **New scene** for another seed, drag to pan or tap
+the landscape to hide the controls. Stillwater remembers the view on restart.
+
+[![Stillwater generating the original scene on Android](artifacts/android.png)](mobile/readme.md)
 
 ## Save a postcard revision
 

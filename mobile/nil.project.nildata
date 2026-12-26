@@ -1,0 +1,11 @@
+nildata 1
+object
+  schema is "nil.project.v1"
+  name is "stillwater"
+  entry is "src/main.ny"
+  includePaths is an array
+    item is "src"
+    item is "../code/terrain"
+  end array
+  outputDirectory is "build"
+end object

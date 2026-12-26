@@ -553,13 +553,24 @@ def save(p: "array<i32>", path: str, scale, out: "array<u8>"):
     return failed.select(1, 0)
 
 
-@fn
-def render(p: "array<i32>", path: str, seed, cam, scale, samples: "array<i32>", out: "array<u8>"):
+# Trace the same drawing instructions into both the desktop and phone entry points.
+def draw_scene(p, seed, cam, samples):
     atmosphere(p, 336 - cam // 5, seed)
     ranges(p, cam, seed)
     reflection(p, seed, cam, samples)
     sail(p, 329 - cam, 207)
     terrain(p, seed, cam, samples)
+
+
+@fn(public=True)
+def paint(p: "array<i32>", seed, cam, samples: "array<i32>"):
+    draw_scene(p, seed, cam, samples)
+    return 0
+
+
+@fn
+def render(p: "array<i32>", path: str, seed, cam, scale, samples: "array<i32>", out: "array<u8>"):
+    draw_scene(p, seed, cam, samples)
     return save(p, path, scale, out)
 
 
@@ -698,39 +709,18 @@ def check_header():
     check(header[17].cast("i32") == 32)
 
 
+drawing = (
+    blend, box, atmosphere, bird, ranges, column, fir, lookout, elevation, reflection, terrain, sail,
+)
+dependencies = (
+    link("nil.std.core"), link("nil.std.system"), link("nil.std.collections"),
+    link("nil.std.io"), link("contours"), link("waves"), link("erosion"), link("relief"),
+)
 program = [
     module("stillwater"),
-    link("nil.std.core"),
-    link("nil.std.system"),
-    link("nil.std.collections"),
-    link("nil.std.io"),
-    link("contours"),
-    link("waves"),
-    link("erosion"),
-    link("relief"),
-    unit(
-        frames,
-        blend,
-        box,
-        atmosphere,
-        bird,
-        ranges,
-        column,
-        fir,
-        lookout,
-        elevation,
-        reflection,
-        terrain,
-        sail,
-        tga_header,
-        save,
-        render,
-        main,
-        check_elevation,
-        check_clipping,
-        check_palette,
-        check_header,
-    ),
+    *dependencies,
+    unit(frames, *drawing, tga_header, save, render, main, check_elevation, check_clipping,
+         check_palette, check_header),
 ]
 
 sources = {
@@ -738,6 +728,7 @@ sources = {
     "fold.hvb": bytes(phase),
     "trail.hvb": bytes(centerline),
     "main.hvb": unit(*program),
+    "landscape.hvb": unit(module("landscape"), *dependencies, unit(*drawing, paint)),
 }
 
 
