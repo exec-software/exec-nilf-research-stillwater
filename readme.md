@@ -148,6 +148,31 @@ python3 code/postcards/drive.py --freeze "$windfall" &&
 Restoring a source snapshot preserves compatible VM state. It cannot undo
 file writes or other external effects. Run only projects you trust.
 
+## Recover a postcard after closing the VM
+
+The first command saves three checked source revisions in a local journal.
+The second inspects the Windfall edit without running the application.
+The last command starts a fresh VM from that edit.
+
+```sh
+history_dir="$(mktemp -d)"
+journal="$history_dir/postcards.hivejournal"
+python3 code/postcards/drive.py --journal "$journal"
+python3 -m hive.recover "$journal" --snapshot 2
+python3 code/postcards/drive.py --resume "$journal" --snapshot 2
+```
+
+Only `caption.hvb` changed in revision 2. The new window opens at edition 1
+with **Greetings from Windfall at sunrise, Mira!** The driver types `Zoë 雪`
+and selects sunset again. The journal records the reopened sources as
+revision 4. Running `--resume "$journal"` again uses that latest revision.
+
+Use a private local folder for long-term storage. The journal contains
+the full source files in plaintext. It leaves out form input and VM state.
+With Python's SQLite support and the SDK on `PYTHONPATH`, you can
+[export a saved revision](research/sdk.md#recover-a-checked-source-revision)
+even on a machine without GTK or the NIL compiler.
+
 ## Verify the renderer
 
 ```sh

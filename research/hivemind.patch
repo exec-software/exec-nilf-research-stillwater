@@ -8,8 +8,20 @@ index d8d4817ede0981f4f3fb4d28ade8eca2e6abf037..05a6006f9911457d5cb5d8754107a324
  *.ico binary
 +
 +*.hvb binary
+diff --git a/.gitignore b/.gitignore
+index b1ffd05237b1e369b4957c3b921c1c8fc5478a17..9fcac009c755681c6f26e0f130949de477c7ff9f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -65,3 +65,7 @@ vscode/node_modules/
+ vscode/dist/
+ vscode/out-test/
+ vscode/*.vsix
++
++# Local Hivemind source history and SQLite companion files
++*.hivejournal
++*.hivejournal-*
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa2175393019 100644
+index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..2304241e0c395868533c492533781cc3dc4c2649 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
@@ -31,7 +43,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa21
 +if(Python3_Interpreter_FOUND)
 +    set(HIVE_SDK_SOURCES hive/__init__.py hive/__main__.py hive/author.py
 +        hive/debug.py hive/editor.py hive/graph.py hive/hvb.py hive/live.py hive/session.py
-+        hive/_rerun.py hive/ui.py hive/stream.py hive/README.md
++        hive/_rerun.py hive/ui.py hive/stream.py hive/journal.py hive/recover.py hive/README.md
 +        nilcompiler/src/hive_opcodes.def scripts/hive_sdk.py)
 +    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hive.zip"
 +        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/hive_sdk.py"
@@ -44,7 +56,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa21
  
  if(BUILD_TESTING)
      add_executable(nil_console_input_state_tests tests/console_input_state_tests.cpp)
-@@ -1343,6 +1359,54 @@ if(BUILD_TESTING)
+@@ -1343,6 +1359,56 @@ if(BUILD_TESTING)
              COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/niltest_process_contract.py"
                  --tester $<TARGET_FILE:niltest> --cxx "${CMAKE_C_COMPILER}")
          set_tests_properties(niltest.process-contract PROPERTIES LABELS "testing;process" TIMEOUT 240)
@@ -67,6 +79,8 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa21
 +            add_hive_test(live-state live_state ${HIVE_TOOLS})
 +            add_hive_test(live-tune live_tune ${HIVE_TOOLS})
 +            add_hive_test(live-buffer live_buffer ${HIVE_TOOLS})
++            add_hive_test(live-journal live_journal ${HIVE_TOOLS})
++            add_hive_test(recover-cli recover_cli ${HIVE_TOOLS})
 +            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 +                add_hive_test(live-ui live_ui ${HIVE_TOOLS} --xvfb "${NIL_UI_XVFB}")
 +                set_tests_properties(hive.live-ui PROPERTIES SKIP_RETURN_CODE 77 LABELS "ui;hive;routes")
@@ -99,7 +113,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa21
          # Matrix execution conformance: each page lowers to NIL and runs on the
          # interpreter with exact expected output. Acceptance is covered by the
          # lexer test; this checks that the lowering means what the surface says.
-@@ -2280,17 +2344,15 @@ if(BUILD_TESTING)
+@@ -2280,17 +2346,15 @@ if(BUILD_TESTING)
                  --routes llvm-jit,llvm-aot
              )
          endforeach()
@@ -127,7 +141,7 @@ index 0426e21619f20ee11f15201b6f9f5e6bb84c40c0..3e70b426a32e23f168d91ae87f1ffa21
              ny.routes.smoke
              --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/routes/route_smoke.ny"
 diff --git a/README.md b/README.md
-index 1d30a845048d772a9d26ff5673e4c4cc737996ad..07ebf4c6ad5401a2e0aa39d9cb0f7dd66db3d3d5 100644
+index 1d30a845048d772a9d26ff5673e4c4cc737996ad..237672872136663aa6541aedab7661c35659cf8f 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,21 +1,21 @@
@@ -158,7 +172,7 @@ index 1d30a845048d772a9d26ff5673e4c4cc737996ad..07ebf4c6ad5401a2e0aa39d9cb0f7dd6
  
  ### Ny
  
-@@ -61,12 +61,28 @@ The [Ny language reference](docs/language-reference/types.md) and
+@@ -61,12 +61,30 @@ The [Ny language reference](docs/language-reference/types.md) and
  The [Matrix design notes](matrix/README.md) explain the rationale behind its
  grammar.
  
@@ -177,7 +191,9 @@ index 1d30a845048d772a9d26ff5673e4c4cc737996ad..07ebf4c6ad5401a2e0aa39d9cb0f7dd6
 +The [live buffer](hive/README.md#stream-and-freeze-a-project) can try a
 +revision, drive the application's own GTK controls, and export a previously
 +accepted set of sources. The [postcard demo](hive/samples/panel/drive.py)
-+checks the same result on screen and at a graph probe.
++checks the same result on screen and at a graph probe. An optional
++[source journal](hive/README.md#recover-a-checked-source-revision) keeps
++accepted revisions available for offline export or a fresh VM.
 +
  ## The framework
  
@@ -190,7 +206,7 @@ index 1d30a845048d772a9d26ff5673e4c4cc737996ad..07ebf4c6ad5401a2e0aa39d9cb0f7dd6
  
  The framework includes:
  
-@@ -104,8 +120,9 @@ The framework includes:
+@@ -104,8 +122,9 @@ The framework includes:
    and analyzers written in Ny or Matrix.
  - **Opt-in runtime control.** Local AI/tool connections can pause, step and
    inspect the interpreter. Restricted deterministic VM programs support reusable
@@ -301,10 +317,10 @@ index 3bd9afa32f24ab7d7f987579dff735a2fc618347..ddfd446967d86eef1f0375ba5cc29f73
  These interpreter connections use the implemented Windows named-pipe or Unix
 diff --git a/hive/README.md b/hive/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..0bc0c416e47c5c74ae16a27073f1f1ba0951f6eb
+index 0000000000000000000000000000000000000000..62d3c78febba6a822ca421e6b2297c50f0149d3c
 --- /dev/null
 +++ b/hive/README.md
-@@ -0,0 +1,774 @@
+@@ -0,0 +1,836 @@
 +# Hivemind
 +
 +Hivemind is a binary source frontend for NIL. A module is a stream of
@@ -977,11 +993,73 @@ index 0000000000000000000000000000000000000000..0bc0c416e47c5c74ae16a27073f1f1ba
 +4,096 files, 32 accepted generations and 64 MiB for source data, sharing
 +unchanged bytes. Use `history_limit` and `byte_limit` to tune retention.
 +The newest accepted version must fit alongside the proposed draft.
-+History is in memory. Call `freeze(new_directory, snapshot=id)` for a durable
++History is in memory by default. Call `freeze(new_directory, snapshot=id)` for a durable
 +copy, or omit the ID for the latest accepted version. The destination parent
 +must exist. Freeze creates a new directory atomically and refuses to overwrite
 +an existing one. Linux supports this through renameat2. The macOS exclusive
 +rename path has not been tested.
++
++### Recover a checked source revision
++
++Pass a new path as `journal=` when opening a buffer. Each completed revision
++is committed before the waiting call returns. The journal stays in place
++when the temporary project goes away. A rerun, repeated bytes or a rejected
++draft adds no revision. Here the same edit is used after closing the VM.
++
++```python
++from hive import LiveBuffer, LiveJournal
++
++program = "fn main() -> i32\n    return 6\nend fn\n"
++path = "trial.hivejournal"
++with LiveBuffer("main.ny", {"main.ny": program}, journal=path) as live:
++    live.wait()
++    live.push("main.ny", program.replace("6", "42"))
++    assert live.revision == 2
++    live.restore(1)
++    assert live.revision == 3
++
++saved = LiveJournal(path)
++assert saved.history == (1, 2, 3)
++assert saved.files(2)["main.ny"] == program.replace("6", "42").encode()
++saved.freeze("answer", snapshot=2)
++with saved.resume(snapshot=2) as live:
++    first = live.wait()
++    assert first["generation"] == 1 and first["exitCode"] == 42
++    assert live.revision == 4
++```
++
++For an offline inspection, run the following in the same folder. It shows
++file names and byte counts for changes since the previous retained revision.
++The oldest retained revision lists all its files. Add `--freeze NEW_DIRECTORY`
++to export a complete project. Neither operation launches a compiler or VM.
++
++```sh
++python3 -m hive.recover trial.hivejournal --snapshot 2
++```
++
++* `live.history` and `live.restore()` use this VM's generation numbers.
++  `live.revision` is the most recent durable ID and starts as `None`.
++  `LiveJournal(path)` reads a consistent, detached view. Its `history`,
++  `files`, `freeze` and `resume` use durable IDs. Reopen to see newer edits.
++* `resume()` starts a fresh VM, checks the chosen sources again and
++  initializes globals from their declarations. Opening the latest revision
++  reuses its ID. Reopening an older one appends a new ID after a successful
++  frame. A stale reader or a second writer must wait for the current owner
++  to close and open a fresh view. Supply SDK, include paths, arguments and
++  probe options again if needed.
++* The journal uses the buffer's retention limits, counting identical content
++  once. The journal supports up to 256 revisions, 256 MiB of retained file
++  contents and 1 MiB of project metadata. SQLite storage and temporary
++  transaction files need additional disk space. The reader checks source
++  digests and revision metadata before exposing any files. If storage fails
++  after the VM accepted an edit, fix the storage issue and call `live.wait()`
++  to retry that save without another run.
++* Use a private local folder with file locking and Python's `sqlite3` module.
++  The journal is created with owner-only permissions. It contains the **full
++  project mapping** in plaintext, including any assets you supply. Keep it
++  out of source control. It records no VM memory, UI events, launch options
++  or external files. Keep SQLite companion files alongside it after a crash
++  so SQLite can recover an interrupted transaction. Only resume trusted code.
 +
 +### Inspect and tune state
 +
@@ -1081,10 +1159,10 @@ index 0000000000000000000000000000000000000000..0bc0c416e47c5c74ae16a27073f1f1ba
 +authoring tokens, debugging effort and model reasoning are separate costs.
 diff --git a/hive/__init__.py b/hive/__init__.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..fb1c9104c7c64bad19e6e83fa9e2b970d5dab217
+index 0000000000000000000000000000000000000000..5b02b52550b141e52c6119a751d6619ca900993a
 --- /dev/null
 +++ b/hive/__init__.py
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,20 @@
 +"""Hivemind binary frontend and graph tools for the NIL SDK."""
 +
 +from .author import (alloc, array, asm, attempt, borrow, branch, break_if, call,
@@ -1095,10 +1173,11 @@ index 0000000000000000000000000000000000000000..fb1c9104c7c64bad19e6e83fa9e2b970
 +from .editor import Binary, Call, Rejected, Source
 +from .session import LiveError, LiveSession
 +from .stream import LiveBuffer
++from .journal import LiveJournal
 +from .graph import Graph, Value, kernel
 +from .hvb import annotation, ensures, link, module, record
 +
-+__all__ = ["Binary", "Call", "Graph", "LiveBuffer", "LiveError", "LiveSession", "Rejected", "Source", "Value", "alloc",
++__all__ = ["Binary", "Call", "Graph", "LiveBuffer", "LiveJournal", "LiveError", "LiveSession", "Rejected", "Source", "Value", "alloc",
 +           "annotation", "array", "asm", "attempt", "borrow", "branch", "break_if",
 +           "call", "cell", "check", "choose", "current", "ensures", "fn",
 +           "format_text", "free", "invoke", "kernel", "link", "live_enabled", "reload_point", "reload_run", "reload_version", "loop", "module",
@@ -3092,6 +3171,292 @@ index 0000000000000000000000000000000000000000..1dc411839b0e2fd84e6d624771cc33af
 +
 +def ensures(binder, predicate, guard=None):
 +    return node(0x98, field(binder), emit(predicate), b"" if guard is None else emit(guard))
+diff --git a/hive/journal.py b/hive/journal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..72b665caf4711ab623134a6bb720894d420fac0a
+--- /dev/null
++++ b/hive/journal.py
+@@ -0,0 +1,280 @@
++"""Optional, transactional source history for LiveBuffer. Opening a reader runs no code."""
++
++from __future__ import annotations
++
++from contextlib import closing, contextmanager, ExitStack
++import hashlib
++import json
++import os
++from pathlib import Path
++import stat
++from types import MappingProxyType
++
++from .stream import LiveBuffer, _check_names, _freeze, _name
++
++_MAX_BYTES = 256 * 1024 * 1024
++_MAX_HEADER = 1024 * 1024
++_MAX_HISTORY = 256
++_FORMAT = "hive.sources.1"
++
++
++def _header(entry, names, history, size):
++    if (type(history) is not int or not 1 <= history <= _MAX_HISTORY or
++            type(size) is not int or not 1 <= size <= _MAX_BYTES):
++        raise ValueError("journal limits must be within 256 revisions and 256 MiB")
++    if (type(names) is not list or not 1 <= len(names) <= 4096
++            or not all(isinstance(x, str) for x in names)
++            or sorted(set(names)) != names or entry not in names):
++        raise ValueError("invalid journal project")
++    _check_names(set(map(_name, names)))
++    data = json.dumps([_FORMAT, entry, names, history, size], ensure_ascii=False,
++                      separators=(",", ":")).encode()
++    if len(data) > _MAX_HEADER:
++        raise ValueError("journal project names exceed 1 MiB")
++    return data
++
++
++def _read_header(data):
++    if not isinstance(data, bytes) or len(data) > _MAX_HEADER:
++        raise ValueError("invalid journal header")
++    try:
++        _, entry, names, history, size = json.loads(data)
++    except (RecursionError, TypeError, ValueError) as exc:
++        raise ValueError("invalid journal header") from exc
++    if data != _header(entry, names, history, size):
++        raise ValueError("unsupported journal format")
++    return entry, names, history, size
++
++
++def _digest(header, revision, refs):
++    return hashlib.sha256(header + revision.to_bytes(8, "big") + refs).digest()
++
++
++def _path(path):
++    path = Path(path).absolute()
++    if ".." in path.parts or path.parent.resolve(strict=True) != path.parent:
++        raise ValueError("journal path must have a real parent without symlinks or traversal")
++    return path
++
++
++def _identity(path):
++    info = path.lstat()
++    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
++        raise ValueError("expected a regular journal file without hard links")
++    return info.st_dev, info.st_ino
++
++
++@contextmanager
++def _database(path, *, write=False):
++    # Keep sqlite3 optional for SDK consumers that never request persistence.
++    import sqlite3
++    def connect(stack, mode):
++        db = stack.enter_context(closing(sqlite3.connect(
++            path.as_uri() + "?mode=" + mode, uri=True, isolation_level=None)))
++        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_BYTES + _MAX_HEADER)
++        db.execute("PRAGMA trusted_schema=OFF")
++        return db
++
++    try:
++        with ExitStack() as stack:
++            if write:
++                db = connect(stack, "rw")
++                db.execute("PRAGMA synchronous=FULL")
++                db.execute("PRAGMA secure_delete=ON")
++                db.execute("BEGIN IMMEDIATE")
++            else:
++                # Only SQLite can identify a hot rollback journal. A process
++                # may have died after uncommitted pages reached the database.
++                db = connect(stack, "ro")
++                try:
++                    db.execute("BEGIN")
++                    db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
++                except sqlite3.OperationalError as exc:
++                    if exc.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
++                        raise
++                    stack.close()
++                    db = connect(stack, "rw")
++                    db.execute("PRAGMA query_only=ON")
++                    db.execute("BEGIN")
++            yield db
++            db.commit()
++    except sqlite3.Error as exc:
++        raise RuntimeError(f"source journal transaction failed: {exc}") from exc
++
++
++def _head(db):
++    return db.execute("SELECT id, digest FROM revisions ORDER BY id DESC LIMIT 1").fetchone()
++
++
++class LiveJournal:
++    """Detached, checked copy of a journal. Open again to see subsequent edits.
++
++    Reading and freezing do not require a compiler, VM or working project.
++    Resume only trusted sources. It runs the selected entry in a fresh VM.
++    """
++
++    def __init__(self, path):
++        self._path = _path(path)
++        self._identity = _identity(self._path)
++        self._refs, self._blobs = {}, {}
++        with _database(self._path) as db:
++            row = db.execute("SELECT header FROM project WHERE id=1").fetchone()
++            if not row:
++                raise ValueError("missing source journal header")
++            self._header = row[0]
++            self._entry, self._names, self._history_limit, self._byte_limit = _read_header(self._header)
++            self._head = _head(db)
++            previous = None
++            needed = set()
++            for revision, raw, checksum in db.execute(
++                    "SELECT id, refs, digest FROM revisions ORDER BY id"):
++                if (type(revision) is not int or revision < 1
++                        or (previous is not None and revision != previous + 1)
++                        or len(self._refs) >= self._history_limit
++                        or not isinstance(raw, bytes) or len(raw) != 32 * len(self._names)
++                        or checksum != _digest(self._header, revision, raw)):
++                    raise ValueError("invalid source journal revision")
++                refs = tuple(raw[i:i+32] for i in range(0, len(raw), 32))
++                self._refs[revision] = refs
++                needed.update(refs)
++                previous = revision
++            remaining = self._byte_limit
++            for key, data in db.execute("SELECT hash, data FROM blobs"):
++                if (key not in needed or not isinstance(data, bytes)
++                        or len(data) > remaining or hashlib.sha256(data).digest() != key):
++                    raise ValueError("invalid source journal blob")
++                remaining -= len(data)
++                needed.remove(key)
++                self._blobs[key] = data
++            if needed:
++                raise ValueError("missing source journal blob")
++
++    @property
++    def entry(self):
++        return self._entry
++
++    @property
++    def history(self):
++        """Persistent revision numbers, independent of VM generation numbers."""
++        return tuple(self._refs)
++
++    def files(self, snapshot=None):
++        """Return the immutable project mapping for a retained revision."""
++        if not self._refs:
++            raise RuntimeError("no checked source revisions")
++        if snapshot is None:
++            snapshot = self._head[0]
++        if type(snapshot) is not int or snapshot not in self._refs:
++            raise KeyError(f"unknown or expired journal revision {snapshot!r}")
++        return MappingProxyType({name: self._blobs[key]
++                                 for name, key in zip(self._names, self._refs[snapshot])})
++
++    def freeze(self, new_directory, snapshot=None):
++        """Export an entire checked project without executing it."""
++        return _freeze(new_directory, self.files(snapshot))
++
++    def resume(self, snapshot=None, **options):
++        """Recheck a saved project with caller-supplied launch settings and a fresh VM."""
++        files = self.files(snapshot)
++        writer = _Writer.reopen(self, snapshot)
++        try:
++            return LiveBuffer(self.entry, files, journal=writer, history_limit=self._history_limit,
++                              byte_limit=self._byte_limit, **options)
++        except BaseException:
++            writer.close()
++            raise
++
++
++class _Writer:
++    """One owner per session. Each accepted boundary is a separate SQLite transaction."""
++
++    def __init__(self, path, header, *, create):
++        import fcntl
++        self.path, self.header = path, header
++        _, self.names, self.history_limit, self.byte_limit = _read_header(header)
++        self.refs, self.sizes, self.head = {}, {}, None
++        self.branch = False
++        flags = os.O_RDWR | os.O_NOFOLLOW
++        if create:
++            flags |= os.O_CREAT | os.O_EXCL
++        self.fd = os.open(path, flags, 0o600)
++        try:
++            try:
++                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            except BlockingIOError as exc:
++                raise RuntimeError("another live buffer owns this journal") from exc
++            self.identity = _identity(path)
++            if not os.path.samestat(os.fstat(self.fd), path.lstat()):
++                raise RuntimeError("source journal replaced during open")
++            if create:
++                with _database(path, write=True) as db:
++                    db.execute("CREATE TABLE project(id INTEGER PRIMARY KEY, header BLOB NOT NULL)")
++                    db.execute("INSERT INTO project VALUES (1,?)", (header,))
++                    db.execute("CREATE TABLE revisions(id INTEGER PRIMARY KEY, refs BLOB NOT NULL,"
++                               " digest BLOB NOT NULL)")
++                    db.execute("CREATE TABLE blobs(hash BLOB PRIMARY KEY, data BLOB NOT NULL)")
++        except BaseException:
++            self.close()
++            raise
++
++    @classmethod
++    def create(cls, path, entry, files, history, size):
++        return cls(_path(path), _header(entry, sorted(files), history, size), create=True)
++
++    @classmethod
++    def reopen(cls, reader, snapshot):
++        writer = cls(reader._path, reader._header, create=False)
++        try:
++            with _database(writer.path, write=True) as db:
++                if reader._identity != writer.identity or _head(db) != reader._head:
++                    raise RuntimeError("stale journal view, reopen before resuming")
++            writer.refs = dict(reader._refs)
++            writer.sizes = {key: len(value) for key, value in reader._blobs.items()}
++            writer.head = reader._head
++            writer.branch = snapshot is not None and snapshot != reader._head[0]
++            return writer
++        except BaseException:
++            writer.close()
++            raise
++
++    def close(self):
++        if self.fd is not None:
++            os.close(self.fd)
++            self.fd = None
++
++    def record(self, files):
++        if self.fd is None or _identity(self.path) != self.identity:
++            raise RuntimeError("source journal was closed or replaced")
++        keys = tuple(hashlib.sha256(files[name]).digest() for name in self.names)
++        if self.head and not self.branch and keys == self.refs[self.head[0]]:
++            return self.head[0]
++        number = self.head[0] + 1 if self.head else 1
++        raw = b"".join(keys)
++        checksum = _digest(self.header, number, raw)
++        additions = {key: files[name] for name, key in zip(self.names, keys)
++                     if key not in self.sizes}
++        sizes = {**self.sizes, **{k: len(data) for k, data in additions.items()}}
++        # Keep the newest contiguous suffix that fits. An invalid draft never
++        # evicts an accepted revision, and repeated blobs count just once.
++        kept, used, remaining = {}, set(), self.byte_limit
++        for n, refs in reversed({**self.refs, number: keys}.items()):
++            fresh = set(refs) - used
++            remaining -= sum(sizes[key] for key in fresh)
++            if remaining < 0 or len(kept) == self.history_limit:
++                break
++            used.update(fresh)
++            kept[n] = refs
++        if number not in kept:
++            raise ValueError("journal revision exceeds byte_limit")
++        with _database(self.path, write=True) as db:
++            if _head(db) != self.head:
++                raise RuntimeError("source journal head changed")
++            db.execute("DELETE FROM revisions WHERE id < ?", (min(kept),))
++            db.executemany("DELETE FROM blobs WHERE hash=?", ((k,) for k in self.sizes.keys() - used))
++            db.executemany("INSERT INTO blobs VALUES (?,?)", additions.items())
++            db.execute("INSERT INTO revisions VALUES (?,?,?)", (number, raw, checksum))
++        self.head = number, checksum
++        self.refs = dict(reversed(kept.items()))
++        self.sizes = {k: sizes[k] for k in used}
++        self.branch = False
++        return number
 diff --git a/hive/live.py b/hive/live.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..a23b8c798d6c03a019feb0b062b9fd5322b28aab
@@ -3683,6 +4048,68 @@ index 0000000000000000000000000000000000000000..a23b8c798d6c03a019feb0b062b9fd53
 +    except (OSError, KeyError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
 +        print(json.dumps({"event": "error", **_problem(error)}), file=sys.stderr)
 +        return 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/hive/recover.py b/hive/recover.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..775f4ea010b4592dd1e017b0a4e12d7ffd4920e5
+--- /dev/null
++++ b/hive/recover.py
+@@ -0,0 +1,56 @@
++"""Inspect a Hivemind source journal or export a revision without starting the VM."""
++
++import argparse
++import json
++from pathlib import Path
++import sys
++
++from . import LiveJournal
++
++
++class _Parser(argparse.ArgumentParser):
++    def error(self, message):
++        self.exit(2, json.dumps({"error": message}) + "\n")
++
++
++def inspect(journal, snapshot=None):
++    history = journal.history
++    if not history:
++        raise ValueError("journal contains no accepted revisions")
++    if snapshot is None:
++        snapshot = history[-1]
++    files = journal.files(snapshot)
++    index = history.index(snapshot)
++    previous = history[index - 1] if index else None
++    before = journal.files(previous) if index else {}
++    changes = []
++    for path in sorted(before.keys() | files.keys()):
++        old, new = before.get(path), files.get(path)
++        if old != new:
++            changes.append({"path": path, "before": None if old is None else len(old),
++                            "after": None if new is None else len(new)})
++    return {"entry": journal.entry, "history": history, "snapshot": snapshot,
++            "previous": previous, "changes": changes}
++
++
++def main():
++    parser = _Parser(description=__doc__, allow_abbrev=False)
++    parser.add_argument("journal", type=Path)
++    parser.add_argument("--snapshot", type=int, metavar="ID", help="retained revision (default latest)")
++    parser.add_argument("--freeze", type=Path, metavar="NEW_DIRECTORY",
++                        help="export all selected project files into a new directory")
++    args = parser.parse_args()
++    try:
++        journal = LiveJournal(args.journal)
++        result = inspect(journal, args.snapshot)
++        if args.freeze is not None:
++            result["frozen"] = str(journal.freeze(args.freeze, snapshot=result["snapshot"]))
++    except (KeyError, OSError, RuntimeError, ValueError) as exc:
++        print(json.dumps({"error": str(exc)}), file=sys.stderr)
++        return 1
++    print(json.dumps(result, separators=(",", ":")))
++    return 0
 +
 +
 +if __name__ == "__main__":
@@ -4403,11 +4830,11 @@ HcmV?d00001
 
 diff --git a/hive/samples/panel/drive.py b/hive/samples/panel/drive.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..e8305942775219285668339b04d826d866c15f3a
+index 0000000000000000000000000000000000000000..f9bbf0972e8bf93797028ef22e3480094688e6a6
 --- /dev/null
 +++ b/hive/samples/panel/drive.py
-@@ -0,0 +1,73 @@
-+"""Exercise a real NIL desktop app while editing its caption graph in one VM."""
+@@ -0,0 +1,112 @@
++"""Edit a live postcard, or reopen a checked source revision in a fresh VM."""
 +from argparse import ArgumentParser
 +import json
 +from pathlib import Path
@@ -4416,18 +4843,43 @@ index 0000000000000000000000000000000000000000..e8305942775219285668339b04d826d8
 +from hive import LiveBuffer, LiveError
 +
 +
-+def exercise(destination=None, *, sdk=None, observe=None):
++def _open(sdk, journal, resume, snapshot):
++    options = dict(sdk=sdk, source="caption.hvb", probe=("postcard", 17))
++    if resume is not None:
++        from hive import LiveJournal
++
++        if journal is not None:
++            raise ValueError("choose a new journal or resume an existing one")
++        saved = LiveJournal(resume)
++        if saved.entry != "main.matrix":
++            raise ValueError("expected a postcard journal with entry main.matrix")
++        caption = saved.files(snapshot)["caption.hvb"]
++        return saved.resume(snapshot=snapshot, **options), caption
++    if snapshot is not None:
++        raise ValueError("a snapshot requires a journal to resume")
++    if journal is not None:
++        options["journal"] = journal
 +    here = Path(__file__).resolve().parent
 +    files = {name: (here / name).read_bytes()
 +             for name in ("main.matrix", "caption.hvb", "nil.project.nildata")}
-+    with LiveBuffer("main.matrix", files, sdk=sdk, source="caption.hvb",
-+                    probe=("postcard", 17)) as live:
++    return LiveBuffer("main.matrix", files, **options), files["caption.hvb"]
++
++
++def exercise(destination=None, *, sdk=None, observe=None, journal=None, resume=None, snapshot=None):
++    session, expected = _open(sdk, journal, resume, snapshot)
++    with session as live:
 +        pid = live.wait()["pid"]
 +        vm, ui = live.vm, live.vm.ui
++        if (vm.generation, vm.run) != (1, 1) or not vm.probe:
++            raise RuntimeError("expected a fresh VM at the first postcard")
++        if bytes(live.source("caption.hvb")) != expected:
++            raise RuntimeError("the loaded caption differs from the selected source")
++        # Node 3 holds the chosen location. A cold start resets the form and counter.
++        location = vm.probe["values"]["3"] if resume is not None else "Stillwater"
 +        entry = ui.find("entry")
 +        apply = ui.find("button", "Apply")
 +        light = ui.find("checkbox", "At sunset")
-+        preview = ui.find("label", "Greetings from Stillwater at sunrise, Mira!")
++        preview = ui.find("label", f"Greetings from {location} at sunrise, Mira!")
 +
 +        def record(edition, place, recipient, sunset):
 +            text = f"Greetings from {place} at {'sunset' if sunset else 'sunrise'}, {recipient}!"
@@ -4435,31 +4887,35 @@ index 0000000000000000000000000000000000000000..e8305942775219285668339b04d826d8
 +            ui.find("label", f"Edition {edition}")
 +            if (vm.pid != pid or card.id != preview.id or ui.read(entry).text != recipient
 +                    or ui.read(light).checked != sunset or not vm.probe
-+                    or vm.probe["values"].get("16") != text):
++                    or vm.probe["values"].get("3") != place or vm.probe["values"].get("16") != text):
 +                raise RuntimeError("widget, process or graph value disagrees with the expected card")
-+            print(json.dumps({"pid": pid, "generation": vm.generation, "run": vm.run,
-+                              "node": 17, "edition": edition, "text": text}, ensure_ascii=False),
-+                  flush=True)
++            event = {"pid": pid, "generation": vm.generation, "run": vm.run,
++                     "node": 17, "edition": edition, "text": text}
++            if journal is not None or resume is not None:
++                event["revision"] = live.revision
++            print(json.dumps(event, ensure_ascii=False), flush=True)
 +            if observe:
 +                observe(live, edition)
 +
-+        record(1, "Stillwater", "Mira", False)
++        record(1, location, "Mira", False)
 +        ui.focus(entry)
 +        ui.fill(entry, "Zoë")
 +        ui.type(entry, " 雪")
 +        ui.click(light)
 +        ui.click(apply)
-+        record(2, "Stillwater", "Zoë 雪", True)
++        record(2, location, "Zoë 雪", True)
 +
-+        edit = live.source("caption.hvb").edit("postcard", {3: "Windfall"})
-+        chosen = live.push("caption.hvb", edit)["generation"]
-+        ui.click(apply)
-+        record(3, "Windfall", "Zoë 雪", True)
++        chosen = vm.generation
++        if resume is None:
++            edit = live.source("caption.hvb").edit("postcard", {3: "Windfall"})
++            chosen = live.push("caption.hvb", edit)["generation"]
++            ui.click(apply)
++            record(3, "Windfall", "Zoë 雪", True)
 +
-+        # Rewind the sources without undoing the form's text, selection or edition.
-+        live.restore(1)
-+        ui.click(apply)
-+        record(4, "Stillwater", "Zoë 雪", True)
++            # Rewind the sources without undoing the form's text, selection or edition.
++            live.restore(1)
++            ui.click(apply)
++            record(4, "Stillwater", "Zoë 雪", True)
 +        if destination is not None:
 +            live.freeze(destination, snapshot=chosen)
 +
@@ -4477,9 +4933,19 @@ index 0000000000000000000000000000000000000000..e8305942775219285668339b04d826d8
 +
 +
 +if __name__ == "__main__":
-+    parser = ArgumentParser(description=__doc__)
-+    parser.add_argument("--freeze", type=Path, help="create a new folder with the Windfall sources")
-+    exercise(parser.parse_args().freeze)
++    parser = ArgumentParser(description=__doc__, allow_abbrev=False)
++    mode = parser.add_mutually_exclusive_group()
++    mode.add_argument("--journal", type=Path, help="store accepted sources in a new journal")
++    mode.add_argument("--resume", type=Path, help="run a trusted postcard journal in a new VM")
++    parser.add_argument("--snapshot", type=int, help="revision to resume (default: latest)")
++    parser.add_argument("--freeze", type=Path, help="export Windfall or the resumed sources to a new folder")
++    args = parser.parse_args()
++    if args.snapshot is not None and (args.resume is None or args.snapshot < 1):
++        parser.error("--snapshot requires --resume and a positive revision number")
++    try:
++        exercise(args.freeze, journal=args.journal, resume=args.resume, snapshot=args.snapshot)
++    except (LookupError, OSError, RuntimeError, ValueError) as error:
++        parser.exit(1, json.dumps({"event": "error", "message": str(error)}) + "\n")
 diff --git a/hive/samples/panel/main.matrix b/hive/samples/panel/main.matrix
 new file mode 100644
 index 0000000000000000000000000000000000000000..5dc89599c07e0baa003e52b380764e6d597c8376
@@ -4918,10 +5384,10 @@ index 0000000000000000000000000000000000000000..54a352759b0a411646b4d3060094bd39
 +            self._process.wait(timeout=2)
 diff --git a/hive/stream.py b/hive/stream.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a576d631746
+index 0000000000000000000000000000000000000000..702c9b4c363b34b908a9a01395758271e3ea4e23
 --- /dev/null
 +++ b/hive/stream.py
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,394 @@
 +"""Stream a fixed project into one live VM and freeze accepted source revisions."""
 +
 +from __future__ import annotations
@@ -5016,11 +5482,14 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +    # the caller's vm.wait() and the next buffer operation. Keep the actual
 +    # boundary receipt even if the latest message is about a widget.
 +    boundary = None
++    on_boundary = None
 +
 +    def _record(self, event):
 +        event = super()._record(event)
 +        if event["event"] in ("waiting", "rejected"):
 +            self.boundary = dict(event)
++            if self.on_boundary:
++                self.on_boundary()
 +        return event
 +
 +
@@ -5033,16 +5502,18 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +    bytes. history_limit bounds the number of retained snapshots. byte_limit
 +    bounds their source bytes plus the draft, counting shared blobs once.
 +    The current accepted snapshot must fit alongside a proposed revision.
++    Set journal to a new file to durably retain verified sources for recovery.
 +    """
 +
 +    def __init__(self, entry, files, *, sdk=None, history_limit=32,
-+                 byte_limit=64 * 1024 * 1024, **session_options):
++                 byte_limit=64 * 1024 * 1024, journal=None, **session_options):
 +        if any(type(n) is not int or n < 1 for n in (history_limit, byte_limit)):
 +            raise ValueError("history_limit and byte_limit must be positive integers")
 +        if not isinstance(files, Mapping) or not 1 <= len(files) <= 4096:
 +            raise ValueError("expected a project mapping of 1 to 4096 files")
 +        if {"cwd", "project", "djinn", "_buffered"} & session_options.keys():
 +            raise ValueError("LiveBuffer owns its private project directory")
++        self._journal = self._revision = None
 +        self._versions = {}
 +        self._draft = {}
 +        self._history_limit, self._byte_limit = history_limit, byte_limit
@@ -5072,9 +5543,19 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +            if isinstance(includes, (str, bytes)):
 +                raise TypeError("includes requires a sequence of directories")
 +            self._includes = tuple(self._root / p for p in includes) + (self._root,)
++            if journal is not None:
++                from .journal import _Writer
++                self._journal = (journal if isinstance(journal, _Writer) else
++                                 _Writer.create(journal, self._entry, self._draft,
++                                                history_limit, byte_limit))
 +            self.vm = _BufferedSession(self._entry, sdk=self._sdk, cwd=self._root,
 +                                       includes=self._includes, _buffered=True, **session_options)
++            if self._journal:
++                # Direct vm.wait() calls must also commit before they acknowledge a frame.
++                self.vm.on_boundary = self._observe
 +        except BaseException:
++            if self._journal:
++                self._journal.close()
 +            self._temp.cleanup()
 +            raise
 +
@@ -5088,6 +5569,9 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +        try:
 +            self.vm.close()
 +        finally:
++            self.vm.on_boundary = None
++            if self._journal:
++                self._journal.close()
 +            self._temp.cleanup()
 +
 +    def _known(self, path):
@@ -5119,6 +5603,8 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +                data = self._draft.get(name)
 +                if data is None or hashlib.sha256(data).hexdigest() != digest:
 +                    raise LiveError({"message": f"unexpected live source revision for {name}"})
++            if self._journal:
++                self._revision = self._journal.record(self._draft)
 +            self._versions[generation] = MappingProxyType(self._draft)
 +            while len(self._versions) > self._history_limit:
 +                del self._versions[next(iter(self._versions))]
@@ -5131,13 +5617,21 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +        """Wait for the initial or pending frame and verify its source receipt."""
 +        self._observe()
 +        if self._pending:
-+            try:
-+                self.vm.wait(timeout=timeout)
-+            finally:
-+                self._observe()
++            if self._journal:
++                self.vm.wait(timeout=timeout)  # on_boundary also observes rejected drafts.
++            else:
++                try:
++                    self.vm.wait(timeout=timeout)
++                finally:
++                    self._observe()
 +        if self._rejection:
 +            raise LiveError(self._rejection)
 +        return dict(self._frame)
++
++    @property
++    def revision(self):
++        """Last durable source ID, or None before a journal commit."""
++        return self._revision
 +
 +    @property
 +    def history(self):
@@ -5273,17 +5767,21 @@ index 0000000000000000000000000000000000000000..877222687dba4908ec71c97ad9ed1a57
 +    def freeze(self, new_directory, snapshot=None):
 +        """Atomically create a new directory from accepted bytes, never a draft."""
 +        files = self._version(snapshot)
-+        target = Path(new_directory).absolute()
-+        if ".." in target.parts or target.parent.resolve(strict=True) != target.parent:
-+            raise ValueError("expected a destination without symlink or traversal components")
-+        if target == self._root or self._root in target.parents:
-+            raise ValueError("freeze outside the temporary live project")
-+        if os.path.lexists(target):
-+            raise FileExistsError(target)
-+        with tempfile.TemporaryDirectory(prefix=".hive-freeze-", dir=target.parent) as stage:
-+            _materialize(Path(stage), files)
-+            _publish(stage, target)
-+        return target
++        return _freeze(new_directory, files, self._root)
++
++
++def _freeze(new_directory, files, scratch=None):
++    target = Path(new_directory).absolute()
++    if ".." in target.parts or target.parent.resolve(strict=True) != target.parent:
++        raise ValueError("expected a destination without symlink or traversal components")
++    if scratch is not None and (target == scratch or scratch in target.parents):
++        raise ValueError("freeze outside the temporary live project")
++    if os.path.lexists(target):
++        raise FileExistsError(target)
++    with tempfile.TemporaryDirectory(prefix=".hive-freeze-", dir=target.parent) as stage:
++        _materialize(Path(stage), files)
++        _publish(stage, target)
++    return target
 diff --git a/hive/ui.py b/hive/ui.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..58b309ac0228d21e98053b63f816231b064171c1
@@ -12445,10 +12943,10 @@ index 0000000000000000000000000000000000000000..3606428f726828aa6875209cf46199a6
 +    main()
 diff --git a/scripts/hive_sdk.py b/scripts/hive_sdk.py
 new file mode 100755
-index 0000000000000000000000000000000000000000..df91c6e5f9dfaf7891e5674cb638153ec89c02bf
+index 0000000000000000000000000000000000000000..d1131651b6a0b681e64a5e913ff3bc56e982db13
 --- /dev/null
 +++ b/scripts/hive_sdk.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,103 @@
 +#!/usr/bin/env python3
 +"""Build or inspect the importable Hivemind library without executing SDK code."""
 +
@@ -12472,6 +12970,8 @@ index 0000000000000000000000000000000000000000..df91c6e5f9dfaf7891e5674cb638153e
 +    "hive/graph.py": "hive/graph.py",
 +    "hive/hive_opcodes.def": "nilcompiler/src/hive_opcodes.def",
 +    "hive/hvb.py": "hive/hvb.py",
++    "hive/journal.py": "hive/journal.py",
++    "hive/recover.py": "hive/recover.py",
 +    "hive/live.py": "hive/live.py",
 +    "hive/session.py": "hive/session.py",
 +    "hive/_rerun.py": "hive/_rerun.py",
@@ -15154,6 +15654,216 @@ index 0000000000000000000000000000000000000000..cc31d76277723a815dced24179582bde
 +
 +if __name__ == "__main__":
 +    main()
+diff --git a/tests/hive/live_journal.py b/tests/hive/live_journal.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f8597c3fa47a858fa7351436bc748a1dcc399a5
+--- /dev/null
++++ b/tests/hive/live_journal.py
+@@ -0,0 +1,204 @@
++#!/usr/bin/env python3
++"""Recover a checked project after its editor exits without closing the journal."""
++
++import argparse
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++from unittest.mock import patch
++
++ROOT = Path(__file__).resolve().parents[2]
++sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests/hive")]
++from hive import LiveBuffer, LiveError, LiveJournal
++from hive_sdk import write_hive_zip
++from live_rerun import raises
++
++TIMEOUT = 15
++HOST = ROOT / "hive/samples/host"
++ASSET = "assets/Zoë 雪.bin"
++RAW = b"sample asset\0" + bytes(range(256))
++JOURNAL = "source history.sqlite"
++
++
++def interrupt():
++    """Run from the installed archive in a child that skips all exit handlers."""
++    files = {name: (HOST / name).read_bytes() for name in ("main.ny", "accumulator.hvb")}
++    files[ASSET] = RAW
++    live = LiveBuffer("main.ny", files, sdk=Path.cwd() / "flat sdk",
++                      journal=Path.cwd() / JOURNAL, history_limit=2, stdout=subprocess.DEVNULL)
++    try:
++        live.vm.wait(timeout=TIMEOUT)
++        assert LiveJournal(Path.cwd() / JOURNAL).history == (1,)
++        live.vm.rerun(timeout=TIMEOUT)
++        assert live.revision == 1
++        batch = {"main.ny": files["main.ny"].replace(b"total, 3", b"total, 4"),
++                 "accumulator.hvb": live.source("accumulator.hvb").edit("advance", {3: 100})}
++        live.push_many(batch, timeout=TIMEOUT)
++        live.push_many(batch, timeout=TIMEOUT)
++        assert live.revision == 2 and live.vm.inspect_state("total")["total"]["value"] == 412
++        with raises(LiveError):
++            live.push_many({"accumulator.hvb": b"\xff", ASSET: b"rejected"}, timeout=TIMEOUT)
++        assert live.revision == 2
++    finally:
++        live.vm.close()  # Reap the VM, but leave the editor and its journal open.
++    os._exit(73)
++
++
++def recover(root, sdk):
++    # Import from the archive first, even with a checkout on the test runner's path.
++    launch = ("import runpy, sys; sys.path.insert(0, sys.argv[1]); import hive; "
++              "runpy.run_path(sys.argv[2])['interrupt']()")
++    result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", launch,
++                             sdk / "hive.zip", Path(__file__).resolve()],
++                            cwd=root, env=dict(os.environ, TMPDIR=str(root)), timeout=60)
++    assert result.returncode == 73
++    path = root / JOURNAL
++    assert path.stat().st_mode & 0o077 == 0
++    with raises(FileExistsError):
++        with LiveBuffer("main.ny", {"main.ny": ""}, sdk=sdk, journal=path):
++            pass
++    with patch("subprocess.Popen", side_effect=AssertionError("offline recovery launched a tool")):
++        saved = LiveJournal(path)
++        assert saved.entry == "main.ny" and saved.history == (1, 2)
++        first = saved.freeze(root / "initial", snapshot=1)
++        latest = saved.freeze(root / "latest")
++        for name in ("main.ny", "accumulator.hvb"):
++            assert (first / name).read_bytes() == (HOST / name).read_bytes()
++        assert (latest / "main.ny").read_bytes() == (first / "main.ny").read_bytes().replace(
++            b"total, 3", b"total, 4")
++        assert (first / ASSET).read_bytes() == (latest / ASSET).read_bytes() == RAW
++        with raises(TypeError):
++            saved.files()[ASSET] = b"edited"
++        with raises(FileExistsError):
++            saved.freeze(first)
++
++    # VM generations and storage start fresh. The durable ID only advances on an edit.
++    with saved.resume(sdk=sdk, stdout=subprocess.DEVNULL) as live:
++        assert live.wait(timeout=TIMEOUT)["generation"] == 1
++        assert live.history == (1,) and live.revision == 2
++        assert live.vm.inspect_state("total")["total"]["value"] == 400
++        with raises(RuntimeError):
++            with LiveJournal(path).resume(sdk=sdk, stdout=subprocess.DEVNULL):
++                pass
++    assert LiveJournal(path).history == (1, 2)
++    with LiveJournal(path).resume(snapshot=1, sdk=sdk, stdout=subprocess.DEVNULL) as live:
++        live.wait(timeout=TIMEOUT)
++        assert live.history == (1,) and live.revision == 3
++        assert live.vm.inspect_state("total")["total"]["value"] == 6
++    with raises(RuntimeError):
++        with saved.resume(sdk=sdk, stdout=subprocess.DEVNULL) as live:
++            live.wait(timeout=TIMEOUT)
++    current = LiveJournal(path)
++    assert current.history == (2, 3)
++    assert saved.history == (1, 2) and saved.files(1) == current.files(3)
++    with raises(KeyError):
++        current.freeze(root / "expired", snapshot=1)
++    assert not (root / "expired").exists()
++
++    # Change one byte of the stored asset without damaging SQLite's framing.
++    damaged = root / "damaged.sqlite"
++    shutil.copy(path, damaged)
++    data = damaged.read_bytes()
++    assert b"sample asset\0" in data
++    damaged.write_bytes(data.replace(b"sample asset\0", b"sample asseT\0"))
++    with raises((ValueError, RuntimeError)):
++        LiveJournal(damaged).freeze(root / "corrupt")
++    assert not (root / "corrupt").exists()
++
++
++def bounds(root, sdk):
++    # A shared asset counts once. Only two different source bodies can fit beside it.
++    path = root / "bounded.sqlite"
++    program = "fn main() -> i32\n    return 0\nend fn\n"
++    with LiveBuffer("main.ny", {"main.ny": "fn incomplete(", ASSET: RAW}, sdk=sdk,
++                    journal=path, byte_limit=len(RAW) + 2 * len(program)) as live:
++        with raises(LiveError):
++            live.wait(timeout=TIMEOUT)
++        empty = LiveJournal(path)
++        assert empty.history == () and live.revision is None
++        with raises(RuntimeError):
++            empty.freeze(root / "unverified")
++        for number in range(3):
++            live.push("main.ny", program.replace("0", str(number)), timeout=TIMEOUT)
++            assert live.revision == number + 1
++    assert LiveJournal(path).history == (2, 3)
++
++
++def transactions(root, sdk):
++    from contextlib import closing, contextmanager
++    from hive import journal
++    import sqlite3
++
++    path = root / "atomic.hivejournal"
++    code = b"fn main() -> i32\n    return 6\nend fn\n"
++    assets = {ASSET: bytes(range(256)) * 4096}
++    with LiveBuffer("main.ny", {"main.ny": code, **assets}, sdk=sdk, journal=path,
++                    history_limit=1) as live:
++        first = live.wait(timeout=TIMEOUT)
++        database = journal._database
++
++        @contextmanager
++        def interrupted(*args, **kwargs):
++            with database(*args, **kwargs) as db:
++                yield db
++                raise OSError("interrupted before commit")
++
++        # The VM has already accepted the edit. Failure must roll back the
++        # whole save including eviction. Retrying wait must not rerun code.
++        with patch.object(journal, "_database", interrupted), raises(OSError):
++            live.push("main.ny", code.replace(b"6", b"7"), timeout=TIMEOUT)
++        assert live.revision == 1 and live.vm.generation == 2
++        previous = LiveJournal(path)
++        assert previous.history == (1,) and previous.files()["main.ny"] == code
++        second = live.wait(timeout=TIMEOUT)
++        assert second["pid"] == first["pid"] and second["exitCode"] == 7
++        assert live.revision == 2 and live.vm.generation == 2
++        assert live.vm.read(0.1) is None
++        assert LiveJournal(path).history == (2,)
++
++    # Force uncommitted pages out of SQLite's cache, then lose the process
++    # while the rollback journal is hot. The next open must recover the DB.
++    interrupt_write = """
++import os, sqlite3, sys
++db = sqlite3.connect(sys.argv[1])
++db.execute("PRAGMA cache_size=2")
++db.execute("BEGIN IMMEDIATE")
++db.execute("UPDATE blobs SET data=zeroblob(length(data))")
++os._exit(74)
++"""
++    saved = path.read_bytes()
++    child = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", interrupt_write, path],
++                           timeout=TIMEOUT)
++    assert child.returncode == 74 and Path(str(path) + "-journal").exists()
++    assert path.read_bytes() != saved
++    recovered = LiveJournal(path)
++    assert recovered.history == (2,) and recovered.files()[ASSET] == assets[ASSET]
++    assert recovered.files()["main.ny"] == code.replace(b"6", b"7")
++    assert not Path(str(path) + "-journal").exists()
++    with closing(sqlite3.connect(path)) as db:
++        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    for tool in ("compiler", "assembler", "interpreter"):
++        parser.add_argument("--" + tool, required=True, type=Path)
++    parser.add_argument("--llvm", choices=("ON", "OFF"))
++    args = parser.parse_args()
++    with tempfile.TemporaryDirectory(prefix="live journal ") as folder:
++        root = Path(folder).resolve()
++        sdk = root / "flat sdk"
++        sdk.mkdir()
++        for tool in ("compiler", "assembler", "interpreter"):
++            (sdk / ("nil" + tool)).symlink_to(getattr(args, tool).resolve(strict=True))
++        write_hive_zip(ROOT, sdk / "hive.zip")
++        recover(root, sdk)
++        bounds(root, sdk)
++        transactions(root, sdk)
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/tests/hive/live_rerun.py b/tests/hive/live_rerun.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..8d2de18118059a65f3571dc7734d8035e42551c1
@@ -16077,10 +16787,10 @@ index 0000000000000000000000000000000000000000..430a6b2b009b9ec3f0e02a311c0aaa40
 +    main()
 diff --git a/tests/hive/live_ui.py b/tests/hive/live_ui.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..b422a6de9227db810aad47c63cb621518e3cdb1c
+index 0000000000000000000000000000000000000000..6a30f120bbc080da1c2c6c17021b8bfd16d9ef5b
 --- /dev/null
 +++ b/tests/hive/live_ui.py
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,208 @@
 +#!/usr/bin/env python3
 +"""Run live GTK control tests exclusively on an authenticated private X server."""
 +
@@ -16098,7 +16808,7 @@ index 0000000000000000000000000000000000000000..b422a6de9227db810aad47c63cb62151
 +
 +ROOT = Path(__file__).resolve().parents[2]
 +sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests/tools")]
-+from hive import LiveError, LiveSession
++from hive import LiveError, LiveJournal, LiveSession
 +from hive.samples.panel.drive import exercise
 +from hive_sdk import write_hive_zip
 +from ui_display_contract import isolated_display
@@ -16269,9 +16979,20 @@ index 0000000000000000000000000000000000000000..b422a6de9227db810aad47c63cb62151
 +
 +        foreign = []
 +        saved = root / "frozen"
-+        exercise(sdk=sdk, destination=saved, observe=observe)
++        journal = root / "postcards.hivejournal"
++        exercise(sdk=sdk, destination=saved, observe=observe, journal=journal)
 +        assert b"Windfall" in (saved / "caption.hvb").read_bytes()
 +        assert (saved / "main.matrix").read_bytes() == (ROOT / "hive/samples/panel/main.matrix").read_bytes()
++        # Reopen the middle source revision in a fresh VM. The driver checks
++        # the first edition, name and light setting before entering text.
++        assert LiveJournal(journal).history == (1, 2, 3)
++        restored = root / "resumed"
++        exercise(sdk=sdk, resume=journal, snapshot=2, destination=restored)
++        history = LiveJournal(journal)
++        assert history.history == (1, 2, 3, 4)
++        assert history.files(4) == history.files(2)
++        for name, data in history.files(2).items():
++            assert (saved / name).read_bytes() == (restored / name).read_bytes() == data
 +        polling(root, sdk, foreign[0])
 +    return 0
 +
@@ -17327,6 +18048,97 @@ index 0000000000000000000000000000000000000000..14a9e90dd20035eb9a33348e36b22c23
 +
 +if __name__ == "__main__":
 +    main()
+diff --git a/tests/hive/recover_cli.py b/tests/hive/recover_cli.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ce8e210fd822b5410480f71e78b34a8f5947440
+--- /dev/null
++++ b/tests/hive/recover_cli.py
+@@ -0,0 +1,85 @@
++#!/usr/bin/env python3
++"""Inspect and freeze checked sources using only the packaged Python SDK."""
++
++import argparse
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++
++ROOT = Path(__file__).resolve().parents[2]
++sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
++from hive import LiveBuffer
++from hive_sdk import write_hive_zip
++
++
++def exercise(root, sdk):
++    journal = root / "local history.db"
++    host = ROOT / "hive/samples/host"
++    main = (host / "main.ny").read_bytes()
++    graph = (host / "accumulator.hvb").read_bytes()
++    asset = "assets/雪"
++    files = {"main.ny": main, "accumulator.hvb": graph, asset: b"\x00\xff"}
++    with LiveBuffer("main.ny", files, sdk=sdk, history_limit=2,
++                    journal=journal, stdout=subprocess.DEVNULL) as live:
++        live.wait(timeout=15)
++        for n in (4, 5):
++            live.push("main.ny", main.replace(b"total, 3", f"total, {n}".encode()), timeout=15)
++        assert live.revision == 3
++
++    # Leave hive.zip as the only SDK file and run outside the source tree.
++    for tool in sdk.glob("nil*"):
++        tool.unlink()
++    saved = journal.read_bytes()
++
++    def run(*args, status=0):
++        result = subprocess.run([sys.executable, "-B", "-m", "hive.recover", *args], cwd=root,
++                                env=dict(os.environ, PATH="", PYTHONPATH=str(sdk / "hive.zip")),
++                                capture_output=True, timeout=10)
++        assert result.returncode == status, result
++        if status:
++            assert not result.stdout and json.loads(result.stderr)["error"], result
++        else:
++            assert not result.stderr, result
++            return json.loads(result.stdout)
++
++    # A same-size edit is a real change. The JSON does not disclose source bytes.
++    assert run(journal) == {"entry": "main.ny", "history": [2, 3], "snapshot": 3, "previous": 2,
++                            "changes": [{"path": "main.ny", "before": len(main), "after": len(main)}]}
++    target = root / "revision two"
++    result = run(journal, "--snapshot", "2", "--freeze", target)
++    assert result["snapshot"] == 2 and result["previous"] is None
++    assert result["frozen"] == str(target)
++    assert result["changes"] == [{"path": name, "before": None, "after": len(files[name])}
++                                 for name in sorted(files)]
++    run(journal, "--freeze", target, status=1)
++    assert (target / "main.ny").read_bytes() == main.replace(b"total, 3", b"total, 4")
++    assert (target / "accumulator.hvb").read_bytes() == graph
++    assert (target / asset).read_bytes() == files[asset]
++    run(journal, "--snapshot", "1", "--freeze", root / "expired", status=1)
++    run(journal, "--snapshot", "invalid", status=2)
++    run(root / "missing", status=1)
++    assert not (root / "expired").exists() and not (root / "missing").exists()
++    assert journal.read_bytes() == saved
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    for tool in ("compiler", "assembler", "interpreter"):
++        parser.add_argument("--" + tool, required=True, type=Path)
++    parser.add_argument("--llvm", choices=("ON", "OFF"))
++    args = parser.parse_args()
++    with tempfile.TemporaryDirectory(prefix="offline recovery ") as folder:
++        root = Path(folder).resolve()
++        sdk = root / "flat sdk"
++        sdk.mkdir()
++        for tool in ("compiler", "assembler", "interpreter"):
++            (sdk / ("nil" + tool)).symlink_to(getattr(args, tool).resolve(strict=True))
++        write_hive_zip(ROOT, sdk / "hive.zip")
++        exercise(root, sdk)
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/tests/hive/roundtrip.py b/tests/hive/roundtrip.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..eb7de414d0c60013542e0ff3a08e4c4ec10a205e
@@ -17541,10 +18353,10 @@ index 0000000000000000000000000000000000000000..eb7de414d0c60013542e0ff3a08e4c4e
 +    main()
 diff --git a/tests/hive/sdk_packaging.py b/tests/hive/sdk_packaging.py
 new file mode 100755
-index 0000000000000000000000000000000000000000..fe8a006515fb651feede194e23a15fd60d885dbb
+index 0000000000000000000000000000000000000000..119c3b4f2fa22f1df0aa0e40941735e36d251c00
 --- /dev/null
 +++ b/tests/hive/sdk_packaging.py
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,179 @@
 +#!/usr/bin/env python3
 +"""Regression tests for sealed SDKs with and without the Hivemind package."""
 +
@@ -17595,6 +18407,8 @@ index 0000000000000000000000000000000000000000..fe8a006515fb651feede194e23a15fd6
 +                        "editor.py",
 +                        "graph.py",
 +                        "hvb.py",
++                        "journal.py",
++                        "recover.py",
 +                        "live.py",
 +                        "session.py",
 +                        "stream.py",

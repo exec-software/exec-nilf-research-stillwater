@@ -670,11 +670,73 @@ and external include directories remain external. The default limits are
 4,096 files, 32 accepted generations and 64 MiB for source data, sharing
 unchanged bytes. Use `history_limit` and `byte_limit` to tune retention.
 The newest accepted version must fit alongside the proposed draft.
-History is in memory. Call `freeze(new_directory, snapshot=id)` for a durable
+History is in memory by default. Call `freeze(new_directory, snapshot=id)` for a durable
 copy, or omit the ID for the latest accepted version. The destination parent
 must exist. Freeze creates a new directory atomically and refuses to overwrite
 an existing one. Linux supports this through renameat2. The macOS exclusive
 rename path has not been tested.
+
+### Recover a checked source revision
+
+Pass a new path as `journal=` when opening a buffer. Each completed revision
+is committed before the waiting call returns. The journal stays in place
+when the temporary project goes away. A rerun, repeated bytes or a rejected
+draft adds no revision. Here the same edit is used after closing the VM.
+
+```python
+from hive import LiveBuffer, LiveJournal
+
+program = "fn main() -> i32\n    return 6\nend fn\n"
+path = "trial.hivejournal"
+with LiveBuffer("main.ny", {"main.ny": program}, journal=path) as live:
+    live.wait()
+    live.push("main.ny", program.replace("6", "42"))
+    assert live.revision == 2
+    live.restore(1)
+    assert live.revision == 3
+
+saved = LiveJournal(path)
+assert saved.history == (1, 2, 3)
+assert saved.files(2)["main.ny"] == program.replace("6", "42").encode()
+saved.freeze("answer", snapshot=2)
+with saved.resume(snapshot=2) as live:
+    first = live.wait()
+    assert first["generation"] == 1 and first["exitCode"] == 42
+    assert live.revision == 4
+```
+
+For an offline inspection, run the following in the same folder. It shows
+file names and byte counts for changes since the previous retained revision.
+The oldest retained revision lists all its files. Add `--freeze NEW_DIRECTORY`
+to export a complete project. Neither operation launches a compiler or VM.
+
+```sh
+python3 -m hive.recover trial.hivejournal --snapshot 2
+```
+
+* `live.history` and `live.restore()` use this VM's generation numbers.
+  `live.revision` is the most recent durable ID and starts as `None`.
+  `LiveJournal(path)` reads a consistent, detached view. Its `history`,
+  `files`, `freeze` and `resume` use durable IDs. Reopen to see newer edits.
+* `resume()` starts a fresh VM, checks the chosen sources again and
+  initializes globals from their declarations. Opening the latest revision
+  reuses its ID. Reopening an older one appends a new ID after a successful
+  frame. A stale reader or a second writer must wait for the current owner
+  to close and open a fresh view. Supply SDK, include paths, arguments and
+  probe options again if needed.
+* The journal uses the buffer's retention limits, counting identical content
+  once. The journal supports up to 256 revisions, 256 MiB of retained file
+  contents and 1 MiB of project metadata. SQLite storage and temporary
+  transaction files need additional disk space. The reader checks source
+  digests and revision metadata before exposing any files. If storage fails
+  after the VM accepted an edit, fix the storage issue and call `live.wait()`
+  to retry that save without another run.
+* Use a private local folder with file locking and Python's `sqlite3` module.
+  The journal is created with owner-only permissions. It contains the **full
+  project mapping** in plaintext, including any assets you supply. Keep it
+  out of source control. It records no VM memory, UI events, launch options
+  or external files. Keep SQLite companion files alongside it after a crash
+  so SQLite can recover an interrupted transaction. Only resume trusted code.
 
 ### Inspect and tune state
 
