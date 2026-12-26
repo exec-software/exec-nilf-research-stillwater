@@ -136,7 +136,7 @@ name, selects **At sunset** and changes the greeting from Stillwater to
 Windfall and back. It verifies the visible label against Hivemind node 17
 and checks that the name, selection and edition counter survive the edit.
 
-The export requires a new directory with an absolute path. These commands
+Choose a new directory with no symlinks or `..` in its path. These commands
 save the Windfall revision beside the checkout and build it independently.
 
 ```sh
