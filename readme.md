@@ -9,7 +9,8 @@ preserving its form data.
 ![Stillwater at sunset, with a fire lookout above the pines and a sailboat crossing the lake](artifacts/stillwater.png)
 
 [Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) ·
-[Edit the landscape](#edit-the-landscape) · [Hivemind SDK](research/sdk.md)
+[Edit the landscape](#edit-the-landscape) · [Hivemind SDK](research/sdk.md) ·
+[Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
 ## How the landscape works
 
@@ -191,7 +192,8 @@ frames, reject invalid edits and verify that changing a default preserves
 the current value. The [roadmap](docs/roadmap.md) records the tested
 scenarios and current limits.
 
-## License
+## Contributors and license
 
 Stillwater is distributed under the [MIT License](license).
-See the [project notice](notice.md) for acknowledgments.
+
+[Contributors](contributors.md) · [Project notice](notice.md)
