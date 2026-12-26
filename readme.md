@@ -136,12 +136,13 @@ name, selects **At sunset** and changes the greeting from Stillwater to
 Windfall and back. It verifies the visible label against Hivemind node 17
 and checks that the name, selection and edition counter survive the edit.
 
-Choose a new directory for the Windfall revision. The second command
-builds that saved project independently.
+The export requires a new directory with an absolute path. These commands
+save the Windfall revision beside the checkout and build it independently.
 
 ```sh
-python3 code/postcards/drive.py --freeze ../windfall &&
-  (cd ../windfall && "$NIL_SDK/build/bin/nilbuild" build --sdk "$NIL_SDK")
+windfall="$(dirname "$(pwd -P)")/windfall"
+python3 code/postcards/drive.py --freeze "$windfall" &&
+  (cd "$windfall" && "$NIL_SDK/build/bin/nilbuild" build --sdk "$NIL_SDK")
 ```
 
 Restoring a source snapshot preserves compatible VM state. It cannot undo
