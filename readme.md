@@ -32,7 +32,7 @@ in [the terrain module](code/terrain/) directly.
 
 The renderer checks whether a row can contain steps before asking Matrix
 for its distance from the path. It also skips clearance calculations where
-a pine cannot grow. [ADR 0006](docs/adr/0006-short-circuit-terrain.md)
+a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
 records the change and the before-and-after measurements.
 
 ## Build the toolchain

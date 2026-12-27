@@ -1,4 +1,4 @@
-# ADR 0006: Short-circuit trail and pine clearance checks
+# ADR 0007: Short-circuit trail and pine clearance checks
 
 - Status: Accepted
 - Date: 2026-12-27
