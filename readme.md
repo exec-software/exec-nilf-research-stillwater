@@ -15,7 +15,7 @@ preserving its form data.
 ## How the landscape works
 
 Stillwater combines three languages in one
-[NIL Framework](https://github.com/exec-software/exec-nil-framework) program.
+[NIL Framework](https://github.com/exec-software/exec-nilf) program.
 Each language calls functions in both of the others.
 
 | Language | Role in the scene |
@@ -34,7 +34,7 @@ in [the terrain module](code/terrain/) directly.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
@@ -55,7 +55,7 @@ From the new checkout, build the patched tools in a fresh directory.
 export NIL_SDK="$(dirname "$PWD")/stillwater-nil"
 (
   set -e
-  git clone --no-checkout https://github.com/exec-software/exec-nil-framework.git "$NIL_SDK"
+  git clone --no-checkout https://github.com/exec-software/exec-nilf.git "$NIL_SDK"
   git -C "$NIL_SDK" checkout --detach 68c2b8e64e30364f0b854eb218a0953d0ed1592b
   git -C "$NIL_SDK" apply --check "$PWD/research/hivemind.patch"
   git -C "$NIL_SDK" apply "$PWD/research/hivemind.patch"
