@@ -15,7 +15,7 @@ preserving its form data.
 ## How the landscape works
 
 Stillwater combines three languages in one
-[NIL Framework](https://github.com/exec-software/exec-nil-framework) program.
+[NIL Framework](https://github.com/exec-software/exec-nilf) program.
 Each language calls functions in both of the others.
 
 | Language | Role in the scene |
@@ -30,19 +30,23 @@ A graph assigns each operation a stable number. A probe can follow that
 operation across edits. The compiler reads the binary `.hvb` sources
 in [the terrain module](code/terrain/) directly.
 
+The renderer checks whether a row can contain steps before asking Matrix
+for its distance from the path. It also skips clearance calculations where
+a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
+records the change and the before-and-after measurements.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nil-framework/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
-Stillwater uses the [Hivemind compiler patch](research/hivemind.patch)
-included here. The following commands create a separate `stillwater-nil`
-directory next to the project and apply the patch to its matching revision.
-If you already have this build, set `NIL_SDK` to its checkout root and
-skip to [rendering](#render-a-frame).
+Apply the [Hivemind compiler patch](research/hivemind.patch) first, then the
+[short-circuit helpers](research/short-circuit.patch). The second patch adds
+`all_of` and `any_of` to the Python API used to regenerate the terrain graphs.
+The checked-in graphs still use the existing graph v1 instructions.
 
 ```sh
 git clone https://github.com/exec-software/exec-nilf-research-stillwater.git &&
@@ -55,16 +59,24 @@ From the new checkout, build the patched tools in a fresh directory.
 export NIL_SDK="$(dirname "$PWD")/stillwater-nil"
 (
   set -e
-  git clone --no-checkout https://github.com/exec-software/exec-nil-framework.git "$NIL_SDK"
+  git clone --no-checkout https://github.com/exec-software/exec-nilf.git "$NIL_SDK"
   git -C "$NIL_SDK" checkout --detach 68c2b8e64e30364f0b854eb218a0953d0ed1592b
   git -C "$NIL_SDK" apply --check "$PWD/research/hivemind.patch"
   git -C "$NIL_SDK" apply "$PWD/research/hivemind.patch"
+  git -C "$NIL_SDK" apply --check "$PWD/research/short-circuit.patch"
+  git -C "$NIL_SDK" apply "$PWD/research/short-circuit.patch"
   cmake -S "$NIL_SDK" -B "$NIL_SDK/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DNIL_ENABLE_LLVM=ON -DBUILD_TESTING=OFF
   cmake --build "$NIL_SDK/build" --parallel 4 --target \
     nilcompiler nilassembler nilinterpreter nilbuild niltest hive_sdk
+  python3 -I tools/sculpt.py --check
 )
 ```
+
+For a checkout with only the first patch installed, set `NIL_SDK` to its
+root, apply just the two `short-circuit.patch` commands above, then run
+`cmake --build "$NIL_SDK/build" --target hive_sdk` and
+`python3 -I tools/sculpt.py --check` from the Stillwater root.
 
 ## Render a frame
 

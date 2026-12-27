@@ -20,7 +20,7 @@ opens in landscape orientation on phones.
 ## Build a test APK
 
 First [build the Hivemind toolchain](../readme.md#build-the-toolchain).
-The [NIL mobile kit](https://github.com/exec-software/exec-nil-framework-mobile)
+The [NIL mobile kit](https://github.com/exec-software/exec-nilf-mobile)
 also needs an Android SDK, platform, build-tools, NDK and a JDK. The tested
 host used Linux x86-64, JDK 21, LLVM 18, build-tools 37.0.0 and NDK 30.
 Set `ANDROID_HOME` if your Android SDK is outside `~/Android/Sdk`.
@@ -31,7 +31,7 @@ skip the clone and SDK setup.
 
 ```sh
 export NIL_MOBILE="$(dirname "$(pwd -P)")/exec-nil-framework-mobile"
-git clone https://github.com/exec-software/exec-nil-framework-mobile.git "$NIL_MOBILE"
+git clone https://github.com/exec-software/exec-nilf-mobile.git "$NIL_MOBILE"
 (
   set -e
   cd "$NIL_MOBILE"
