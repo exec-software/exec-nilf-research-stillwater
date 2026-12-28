@@ -47,11 +47,11 @@ MAX_SAMPLES = GRID_ROWS * ((W + 2 * GRID_MARGIN + GRID_STEP - 1) // GRID_STEP)
 
 
 # These helpers trace one body. The loop counter and branch live in the graph.
-def span(start, stop, step=1):
+def span(start, stop, step=1, *, hoist_literals=False):
     def emit(body):
         cursor = cell(start)
 
-        @loop
+        @loop(hoist_literals=hoist_literals)
         def advance():
             i = cursor.v
             break_if(i >= stop)
@@ -665,6 +665,28 @@ def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     return rows.used
 
 
+def color_ramp(first, last, steps):
+    # Both endpoints are fixed. Bind only the changing channel slopes
+    # outside the fleck loop. Keep signed division in NIL so decreasing
+    # channels truncate toward zero, exactly as they do in blend().
+    base = current()(first)
+    width = current()(steps)
+    channels = []
+    for scale in (65536, 256, 1):
+        delta = (last // scale) % 256 - (first // scale) % 256
+        if delta:
+            channels.append((current()(delta), current()(scale) if scale != 1 else None))
+
+    def sample(position):
+        color = base
+        for delta, scale in channels:
+            shift = delta * position // width
+            color = color + (shift if scale is None else shift * scale)
+        return color
+
+    return sample
+
+
 @fn(public=True, share_literals=True)
 def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
     # Tick zero exactly reconstructs the original still. All positions
@@ -678,8 +700,10 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
     def shimmer():
         sun = 336 - cam // 5
         seed_offset = seed * 83 + 900000
+        sunlight = color_ramp(0xF79D6A, 0xFFF2B1, 24)
+        water = color_ramp(0xEEA38B, 0x477B9E, 167)
 
-        @span(0, current()(340))
+        @span(0, current()(340), hoist_literals=True)
         def fleck(i):
             # All three samples share the seed and fleck index. Only
             # the row changes, and its offset is constant at trace time.
@@ -690,7 +714,8 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
 
             n = sample(52)
             t = (tick + n) % 48
-            strength = 24 - wave(t, 24)
+            # t is already in one complete period of the triangular wave.
+            strength = (t < 24).select(t, 48 - t)
             size = strength * (4 + n % 12) // 24
 
             # At sparkle strength even the shortest fleck is visible.
@@ -703,10 +728,7 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
                 bright = i < 135
                 x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
                 x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)
-                color = bright.choose(
-                    lambda: blend(0xF79D6A, 0xFFF2B1, strength, 24),
-                    lambda: blend(0xEEA38B, 0x477B9E, y - 121, 167),
-                )
+                color = bright.choose(lambda: sunlight(strength), lambda: water(y - 121))
                 dash(x - size // 2, y, size, color)
 
                 @when(both(bright, both(n % 5 == 0, strength > 20)))

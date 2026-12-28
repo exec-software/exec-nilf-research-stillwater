@@ -116,7 +116,8 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
         costs = NodeCosts(origins=current_maps, sort=sort) if by_origin else None
         warm_frames(costs)
         group = "origin" if by_origin else "target" if by_target else "function"
-        result = vm.profile(frames=frames, group=group, budget_ms=budget_ms, sort=sort)
+        result = vm.profile(frames=frames, group=group, budget_ms=budget_ms, sort=sort,
+                            paired=comparing)
         if by_origin:
             for row in result["hotspots"]:
                 detail = costs.at(row, limit=3)
