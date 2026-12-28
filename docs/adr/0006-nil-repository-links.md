@@ -1,6 +1,6 @@
 # ADR 0006 — Keep the Hivemind toolchain pinned through the NIL rename
 
-Proposed for the [toolchain instructions](../../readme.md#build-the-toolchain).
+Superseded by [ADR 0008](0008-framework-source-units.md) for the current build.
 
 ## Decision
 

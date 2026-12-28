@@ -39,44 +39,47 @@ records the change and the before-and-after measurements.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/68c2b8e64e30364f0b854eb218a0953d0ed1592b/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/76668871ca2a4da85434397f6640cb777ea52cdb/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
-Apply the [Hivemind compiler patch](research/hivemind.patch) first, then the
-[short-circuit helpers](research/short-circuit.patch). The second patch adds
-`all_of` and `any_of` to the Python API used to regenerate the terrain graphs.
-The checked-in graphs still use the existing graph v1 instructions.
+The framework now includes Hivemind, the graph comparison tools and
+short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/76668871ca2a4da85434397f6640cb777ea52cdb/nilf.units.json)
+pins 21 Git submodules, including the compiler, interpreter, standard library,
+Hivemind and profiler. Build them together from the framework root. The
+[previous patches](docs/adr/0008-framework-source-units.md) are historical.
+Leave them unapplied on this revision.
 
 ```sh
 git clone https://github.com/exec-software/exec-nilf-research-stillwater.git &&
   cd exec-nilf-research-stillwater
 ```
 
-From the new checkout, build the patched tools in a fresh directory.
+From the Stillwater root, build the tested framework revision in a fresh
+sibling directory. For an existing checkout at this revision, set `NIL_SDK`
+to its root and start at the submodule update step.
 
 ```sh
-export NIL_SDK="$(dirname "$PWD")/stillwater-nil"
+export NIL_SDK="$(dirname "$PWD")/exec-nilf"
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git "$NIL_SDK"
-  git -C "$NIL_SDK" checkout --detach 68c2b8e64e30364f0b854eb218a0953d0ed1592b
-  git -C "$NIL_SDK" apply --check "$PWD/research/hivemind.patch"
-  git -C "$NIL_SDK" apply "$PWD/research/hivemind.patch"
-  git -C "$NIL_SDK" apply --check "$PWD/research/short-circuit.patch"
-  git -C "$NIL_SDK" apply "$PWD/research/short-circuit.patch"
+  git -C "$NIL_SDK" checkout --detach 76668871ca2a4da85434397f6640cb777ea52cdb
+  git -C "$NIL_SDK" submodule update --init --recursive
   cmake -S "$NIL_SDK" -B "$NIL_SDK/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DNIL_ENABLE_LLVM=ON -DBUILD_TESTING=OFF
+    -DCMAKE_BUILD_TYPE=Release -DNIL_ENABLE_LLVM=ON -DBUILD_TESTING=ON
   cmake --build "$NIL_SDK/build" --parallel 4 --target \
-    nilcompiler nilassembler nilinterpreter nilbuild niltest hive_sdk
+    nilcompiler nilassembler nilinterpreter nilbuild niltest nilprofile hive_sdk
   python3 -I tools/sculpt.py --check
 )
 ```
 
-For a checkout with only the first patch installed, set `NIL_SDK` to its
-root, apply just the two `short-circuit.patch` commands above, then run
-`cmake --build "$NIL_SDK/build" --target hive_sdk` and
-`python3 -I tools/sculpt.py --check` from the Stillwater root.
+The last command verifies all five checked-in graphs without rewriting them.
+An empty `hive/` or missing unit `CMakeLists.txt` usually means the submodule
+step was skipped. For an existing project, keep local changes in each unit
+before switching revisions. The Stillwater Python tools honor `NIL_SDK`
+first and still recognize the older sibling directories `exec-nil-framework`
+and `stillwater-nil`.
 
 ## Render a frame
 
@@ -117,7 +120,7 @@ To move the path, leave the viewer open. Start Python in a second terminal
 at the project root. Adjust the SDK path if you used a different directory.
 
 ```sh
-export NIL_SDK="$(dirname "$PWD")/stillwater-nil"
+export NIL_SDK="${NIL_SDK:-$(dirname "$PWD")/exec-nilf}"
 export PYTHONPATH="$NIL_SDK/build/hive.zip"
 python3
 ```
@@ -202,16 +205,17 @@ even on a machine without GTK or the NIL compiler.
 ## Verify the renderer
 
 ```sh
+python3 tools/test_nil_paths.py
 python3 tools/sculpt.py --check
-python3 tools/verify_render.py .execute/djinn-void/stillwater/stillwater.nil \
-  --interpreter "$NIL_SDK/build/bin/nilinterpreter"
+python3 tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
 python3 tools/verify_live.py --state --djinn --native
 ```
 
-The first command compares the generated graphs with the checked-in
-sources. The second checks rendered frames against their reference digests.
+The first two checks exercise toolchain discovery and compare regenerated
+graphs with the checked-in sources. The render check passes guest arguments
+through the bundled interpreter and verifies the reference images.
 The live checks use temporary copies to compare VM and native
 frames, reject invalid edits and verify that changing a default preserves
 the current value. The [roadmap](docs/roadmap.md) records the tested

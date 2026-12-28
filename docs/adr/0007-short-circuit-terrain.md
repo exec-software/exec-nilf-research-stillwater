@@ -46,4 +46,4 @@ Both modified modules round-tripped through the assembler. All four
 embedded tests passed on the VM and native backends. The native renderer
 passed the [reference image and scaling checks](../../tools/verify_render.py).
 The pinned authoring library regenerated all five modules byte for byte
-with both patches applied in [build order](../../readme.md#build-the-toolchain).
+with both patches applied in [build order](0008-framework-source-units.md#tradeoffs).

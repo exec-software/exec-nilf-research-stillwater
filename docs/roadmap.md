@@ -1,12 +1,12 @@
 # Stillwater roadmap
 
-Updated December 27, 2026.
+Updated December 28, 2026.
 
 ## Verified in v1-rc.1
 
 | Area | Evidence |
 | --- | --- |
-| Hivemind source | The compiler consumes `code/terrain/main.hvb` directly. The four desktop graphs and the Android landscape graph regenerate byte for byte with the pinned authoring patches. |
+| Framework source units | [ADR 0008](adr/0008-framework-source-units.md) records the framework and mobile pins. The four desktop graphs and the Android landscape graph regenerate byte for byte with the framework's Hivemind unit. |
 | Mixed-language terrain | Linked NIL includes calls in all six directions between Hivemind, Ny and Matrix. Ny includes a wave phase from `fold.hvb` and Matrix includes a centerline from `trail.hvb`. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |

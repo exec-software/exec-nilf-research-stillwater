@@ -2,18 +2,13 @@
 """Trace Stillwater into binary Hivemind source. All drawing runs in NIL."""
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sdk = Path(os.environ.get("NIL_SDK") or ROOT.parent / "exec-nil-framework").expanduser().resolve()
-api = sdk / "hive.zip"
-if not api.is_file():
-    if not (sdk / "hive" / "__init__.py").is_file():
-        raise SystemExit(f"Set NIL_SDK to a framework checkout or SDK with hive.zip. Tried {sdk}")
-    api = sdk
-sys.path.insert(0, str(api))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nil_paths import ROOT, hive_path, sdk_root
+
+sys.path.insert(0, str(hive_path(sdk_root())))
 from hive import (
     all_of,
     any_of,

@@ -4,18 +4,16 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import signal
 import sys
 
-TOOLS = Path(__file__).resolve().parent
-ROOT = TOOLS.parent
-SDK = Path(os.environ.get("NIL_SDK") or ROOT.parent / "exec-nil-framework").expanduser().resolve()
-sys.path.insert(0, str(TOOLS))
-sys.path.insert(0, str(SDK / "hive.zip" if (SDK / "hive.zip").is_file() else SDK))
-
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frame_io import read_frame
+from nil_paths import ROOT, hive_path, sdk_root
+
+SDK = sdk_root()
+sys.path.insert(0, str(hive_path(SDK)))
 from hive import LiveError, LiveSession
 
 

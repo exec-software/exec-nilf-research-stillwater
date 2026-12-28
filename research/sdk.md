@@ -1,5 +1,10 @@
 # Hivemind
 
+For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d4261fc7f9f37e7ab09f2349162d14fdc96bc6a0)
+contains the authoring and live profiling APIs. The two patches in this
+directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
+
 Hivemind is a binary source frontend for NIL. A module is a stream of
 declarations in a `.hvb` file. A function can contain a graph of numbered
 operations or a tree of source constructs. Both use the same checker,

@@ -3,7 +3,6 @@
 
 import argparse
 import hashlib
-import os
 import re
 import shutil
 import subprocess
@@ -11,14 +10,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nil_paths import ROOT, hive_path, sdk_root
 from verify_render import FRAMES, read_frame
 
-ROOT = Path(__file__).resolve().parents[1]
-SDK = Path(os.environ.get("NIL_SDK") or ROOT.parent / "exec-nil-framework").expanduser().resolve()
+SDK = sdk_root()
 BIN = SDK / "build/bin" if (SDK / "build/bin").is_dir() else SDK
 STDLIB = SDK / "nilstd/src" if (SDK / "nilstd/src").is_dir() else SDK / "nilstd"
-API = SDK / "hive.zip" if (SDK / "hive.zip").is_file() else SDK
-sys.path.insert(0, str(API))
+sys.path.insert(0, str(hive_path(SDK)))
 from hive import LiveError, LiveSession, Source
 
 # Each edge is an actual function call in the linked program. The last two

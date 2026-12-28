@@ -90,13 +90,18 @@ def verify(command, root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
-    parser.add_argument("--interpreter", type=Path, help="Required for a .nil artifact")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--interpreter", type=Path, help="Required for a .nil artifact")
+    mode.add_argument("--bundle", action="store_true",
+                      help="Pass guest arguments through the bundled NIL interpreter")
     args = parser.parse_args()
     command = [args.artifact.resolve(strict=True)]
     if args.interpreter:
         command = [args.interpreter.resolve(strict=True), "--strict-bounds", *command, "--"]
     elif args.artifact.suffix == ".nil":
         parser.error("supply --interpreter for the .nil artifact")
+    elif args.bundle:
+        command.extend(["--strict-bounds", "--"])
     with tempfile.TemporaryDirectory(prefix="stillwater-") as directory:
         verify(command, Path(directory))
 

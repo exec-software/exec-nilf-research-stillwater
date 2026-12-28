@@ -30,17 +30,21 @@ If you already have the prepared kit, set `NIL_MOBILE` to its path and
 skip the clone and SDK setup.
 
 ```sh
-export NIL_MOBILE="$(dirname "$(pwd -P)")/exec-nil-framework-mobile"
+export NIL_MOBILE="$(dirname "$(pwd -P)")/exec-nilf-mobile"
 git clone https://github.com/exec-software/exec-nilf-mobile.git "$NIL_MOBILE"
 (
   set -e
   cd "$NIL_MOBILE"
-  git checkout --detach e89ac072a01c9ae81c5f469ac32f51f0e6c72873
+  git checkout --detach 73b71e557c9ef92e5852a8f2ef4c083790e43c05
   scripts/update-sdk.sh
 )
 ```
 
-Keep `NIL_SDK` pointed at the research toolchain. A temporary SDK directory
+Keep `NIL_SDK` pointed at the host framework. The mobile kit manages its
+own [target runtime revision](https://github.com/exec-software/exec-nilf-mobile/blob/73b71e557c9ef92e5852a8f2ef4c083790e43c05/framework-revision.txt).
+The helper accepts `--kit` and `--sdk` overrides, then checks `NIL_MOBILE`
+and `NIL_SDK`. It recognizes both `exec-nilf-mobile` and the earlier
+`exec-nil-framework-mobile` sibling directory. A temporary SDK directory
 pairs its compiler, assembler and project driver with the mobile kit's
 standard library, platform headers, target runtimes and license notices.
 The helper leaves both SDK installations intact.
