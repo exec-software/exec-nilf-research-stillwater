@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/45b0a147f3f339c33557b9172a8e2228a9c60c0e)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/6134d9b069b8b28714cf655f0139b182fe4824a7)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -16,6 +16,12 @@ The [graph comparison](../docs/terrain.md#compare-two-motion-graphs) pairs
 locate strict selections and count actual calls before and after an edit.
 `bright.choose(lambda: warm(), lambda: cool())` runs only one color
 calculation in the VM. `bright.select(warm(), cool())` runs both.
+
+The [generator profile](../docs/terrain.md#trace-a-hot-line-to-the-generator)
+uses `trace_origins` to associate graph operations with helpers. Follow a
+node with `--origins MAP` or find IDs with `OriginMap.find`. Compare
+`vm.profile(group="origin")` with `vm.profile(group="helper")` when an
+edit moves lines. A map describes the builder at the time it ran.
 
 Hivemind is a binary source frontend for NIL. A module is a stream of
 declarations in a `.hvb` file. A function can contain a graph of numbered
