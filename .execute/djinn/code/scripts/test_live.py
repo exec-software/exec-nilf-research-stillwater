@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import select
 import signal
 import socket
@@ -17,8 +18,7 @@ from zipfile import ZipFile
 
 KIT = Path(__file__).resolve().parents[4]
 DJINN = KIT / ".execute/djinn.an"
-DEFAULT_SDK = KIT.parent / "exec-nil-framework"
-SDK = Path(os.environ.get("NIL_SDK") or DEFAULT_SDK).resolve()
+SDK = runpy.run_path(str(Path(__file__).with_name("sdk_fixture.py")))["fixture_sdk"]()
 BIN = SDK / "build/bin" if (SDK / "build/bin").is_dir() else SDK
 STD = SDK / "nilstd/src" if (SDK / "nilstd/src").is_dir() else SDK / "nilstd"
 
@@ -226,9 +226,28 @@ public twice receives raw as number returns number begin paragraph
     give raw times 2
 end paragraph
 """)
-        self.command("check")
-        self.command("build")
-        self.assertIn("1 passed", self.command("test"))
+        # Run the same mixed-language program through the managed CI entry
+        # point. Neither the tool version nor the SDK version is the app's.
+        (self.root / ".execute/djinn-hoard").mkdir()
+        (self.root / ".execute/djinn-runtime/warehouse").mkdir()
+        (self.root / "license").write_text("Execute Software\n")
+        (self.root / "version").write_text("v3-rc.2\n")
+        (self.root / "djinn.mixed.nildata").write_text("""nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "mixed"
+  version is "v3-rc.2"
+  tags is an array
+    item is "hivemind"
+    item is "ny"
+    item is "matrix"
+  end array
+end object
+""")
+        result = self.command("ci")
+        self.assertIn("mixed v3-rc.2", result)
+        self.assertIn("1 passed", result)
+        self.assertIn("djinn ci: nil build", result)
         self.assertIn("42", self.command("run").splitlines())
         # A normal return keeps the VM open to rerun main on the next edit.
         self.watch_changes(matrix, [b"42", b"63"], signal_group=True)

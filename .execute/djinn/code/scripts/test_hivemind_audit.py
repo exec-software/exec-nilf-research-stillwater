@@ -46,7 +46,7 @@ end object
             encoding="utf-8",
         )
 
-        # The detector's four-byte prefix alone is enough to exercise its text path.
+        # A bare prefix is harmless. Only the text fixture below completes the shape.
         marker = b"AK" + b"IA"
         source = root / "main.hvb"
         source.write_bytes(
@@ -75,7 +75,7 @@ end object
         source.write_bytes(source.read_bytes().replace(b"\x01" + b"7", b"\x01" + b"8"))
         if f"integrity: {source}" not in audit(root, 1):
             raise AssertionError("Changed binary source did not stop the audit")
-        text_path.write_bytes(marker)
+        text_path.write_bytes(marker + b"Z" * 16)
         if f"secret: {text_path}" not in audit(root, 1):
             raise AssertionError("The text detector was not applied to the nested text file")
     print("Hivemind binary integrity and text audit checks passed.")

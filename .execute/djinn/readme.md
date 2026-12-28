@@ -1,4 +1,45 @@
-This becomes the working runtime folder and code/project for djinn.  we just build the exe into the root .execute folder to make it a nice structured format for agents and easy for CI setup.
+# Djinn
+
+The starter ships a Linux VM bundle at `.execute/djinn.an`. Its Matrix entry
+point is `code/src/main.matrix`. Run these commands from the project root.
+
+```sh
+.execute/djinn.an help
+.execute/djinn.an inspect
+.execute/djinn.an audit --detectors secrets
+.execute/djinn.an audit --staged
+.execute/djinn.an notes --help
+.execute/djinn.an vcs --help
+.execute/djinn.an vcs identify
+.execute/djinn.an vcs conflicts
+```
+
+Read [private notes and scanning](../../docs/secrets.md) before using a real
+notebook. Keep the trusted bundle and its `code/scripts/notes.py` provider
+together. The `live` and `vcs` commands also use Python. See the
+[VCS guide](../../docs/vcs.md) for agent commands, local conflict alerts
+and the two steps to record Forge history in Git.
+
+Use `.execute/djinn.an ci` locally and in CI. Add `--project DIR` to select
+another managed checkout. Djinn audits the tree and Git index, checks the
+repository and version, then checks, tests and builds the application.
+See [bootstrap](../../docs/bootstrap.md) for the NIL and Rust requirements
+and optional Git hook. For a single stage, use `check`, `test`, `build` or
+`run`. To rebuild the installed Djinn bundle, set `NIL_SDK`
+to a compatible SDK or built [NIL Framework checkout](../../docs/bootstrap.md#nil-framework-checkouts),
+then run the following.
+
+```sh
+.execute/djinn/code/scripts/build.sh
+for suite in .execute/djinn/code/scripts/test_*.py; do
+    python3 -I "$suite" || exit 1
+done
+```
+
+The suites use disposable projects, local Git repositories and generated test
+data. They require Git, Python and the notebook's cryptography dependency.
+For native VCS tests, install Forge using `./setup.sh` and ensure PyYAML and
+libzstd are available as described in the bootstrap guide.
 
 ## Live development
 
