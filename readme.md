@@ -51,16 +51,21 @@ cost of writing checked drawing records to the foreground scan. Flushing
 spans only at obstructions and the clipped edge cut VM instructions by
 13.44% over 120 ticks. All 90 exported frames matched the original.
 
+The next pass found that every water fleck mixed two colors before
+choosing one. [Making the color choice lazy](docs/terrain.md#compare-two-motion-graphs)
+and skipping zero-width flecks saved another 14.16% of VM instructions.
+We kept all 340 flecks and checked every stroke across five complete loops.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/c9a8ece2630bb0af76eba5751ee48529fdc423f4/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/dc31182d51efd3361fb7bb0d31ff3cd38d137d8f/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
-This revision uses Hivemind's checked record writer, deferred tracing and
-live frame profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/c9a8ece2630bb0af76eba5751ee48529fdc423f4/nilf.units.json)
+This revision uses Hivemind's lazy choice methods, graph queries and
+live call profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/dc31182d51efd3361fb7bb0d31ff3cd38d137d8f/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -79,7 +84,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach c9a8ece2630bb0af76eba5751ee48529fdc423f4
+  git -C ../exec-nilf checkout --detach dc31182d51efd3361fb7bb0d31ff3cd38d137d8f
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )

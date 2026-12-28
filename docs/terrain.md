@@ -225,7 +225,7 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 722,989 to 470,613 VM instructions. The largest
+the average fell from 620,627 to 410,289 VM instructions. The largest
 change was in `stroke`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
@@ -233,9 +233,41 @@ Omit `--flecks` to measure the original scene alone. Pass any value from
 0 through 339 to try a lighter water layer. Use `--sort calls` or
 `--sort allocated` to change the ranking. Omit `--counts-only` for
 per-instruction timing. Both modes measure elapsed VM time on each tick.
-`--budget-ms` defaults to 1000/24. All 240 profiled VM ticks exceeded that
-budget on the development host. This test excludes native drawing, display
-refresh, and time spent waiting between ticks.
+`--budget-ms` defaults to 1000/24. The full scene still exceeded that
+budget on most instrumented VM ticks on the development host. This test
+excludes native drawing, display refresh and time spent waiting between ticks.
+
+### Compare two motion graphs
+
+Take the earlier graph from this repository. Use a trusted baseline.
+The profiler executes it in a VM and the verifier compiles it to native
+code. Both use the current terrain dependencies.
+
+```sh
+work="$(mktemp -d)"
+git show e20e746e617223b90915586cffc7a93b1dbb819a:code/terrain/landscape.hvb > "$work/old.hvb"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$work/old.hvb" motion --eager-calls --limit 2
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb motion --eager-calls
+python3 -I tools/profile_motion.py --frames 120 --counts-only --by-target --baseline "$work/old.hvb"
+python3 -I tools/verify_motion.py --baseline "$work/old.hvb"
+```
+
+The first query finds eight calls. At select 85, nodes 78 and 84 both
+computed a color before the selection. The other six calls produced
+wave values. The new graph uses lazy choices and has no such findings
+in `motion`. Review the effects of each call before making this change.
+
+The profiler requires the two snapshots to match outside the `motion`
+and `stroke` graph bodies. It prepares one foreground, runs the older
+graph, then loads the current one in the same VM. `--by-target` ranks
+calls using the source file, caller and target name across both sets of
+ticks. Removing the flag gives exclusive function costs.
+
+The verifier stages the older module under a separate name. Its graph
+must declare `landscape` and use local self-calls. The two graphs draw
+their own backgrounds and masks. Five workers compare those pixels and
+then the length and contents of every stroke buffer for ticks 0 through
+9,504. Each reports either a count or the first mismatch in that view.
 
 ## Profile the drawing loop
 
