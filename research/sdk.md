@@ -18,8 +18,8 @@ contains data and operations. The Python API is one optional producer.
 
 ## Author a function
 
-In a checkout, run Python from the repository root. With an installed SDK,
-set `PYTHONPATH` to the full path of its `hive.zip`. The archive contains
+From Stillwater, follow the [Djinn build](../readme.md#build-the-toolchain)
+and set `PYTHONPATH="$NIL_SDK/hive.zip"`. The archive contains
 the Python API and the compiler's wire table. Python is optional when
 compiling existing binary source.
 
@@ -353,8 +353,8 @@ a standalone module and an inline fragment in the same compilation.
 ## Live edits and probes
 
 Run a development session once on a POSIX host with Python 3 and a matching
-NIL SDK. Set `NIL_SDK` to the framework checkout or extracted SDK directory.
-For an extracted SDK also set `PYTHONPATH="$NIL_SDK/hive.zip"`. Try the
+NIL SDK. In both terminals, export the same package directory as
+`NIL_SDK` and set `PYTHONPATH="$NIL_SDK/hive.zip"`. Try the
 `demo.hvb` from the first example in two terminals.
 
 ```sh

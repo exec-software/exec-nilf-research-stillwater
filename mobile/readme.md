@@ -40,12 +40,13 @@ git clone https://github.com/exec-software/exec-nilf-mobile.git "$NIL_MOBILE"
 )
 ```
 
-Keep `NIL_SDK` pointed at the host framework. The mobile kit manages its
+Keep `NIL_SDK` pointed at the host package built by `./djinn package`.
+The mobile kit manages its
 own [target runtime revision](https://github.com/exec-software/exec-nilf-mobile/blob/73b71e557c9ef92e5852a8f2ef4c083790e43c05/framework-revision.txt).
 The helper accepts `--kit` and `--sdk` overrides, then checks `NIL_MOBILE`
 and `NIL_SDK`. It recognizes both `exec-nilf-mobile` and the earlier
 `exec-nil-framework-mobile` sibling directory. A temporary SDK directory
-pairs its compiler, assembler and project driver with the mobile kit's
+pairs the host compiler, assembler and project driver with the mobile kit's
 standard library, platform headers, target runtimes and license notices.
 The helper leaves both SDK installations intact.
 

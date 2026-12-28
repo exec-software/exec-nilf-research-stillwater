@@ -39,12 +39,12 @@ records the change and the before-and-after measurements.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/76668871ca2a4da85434397f6640cb777ea52cdb/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 The framework now includes Hivemind, the graph comparison tools and
-short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/76668871ca2a4da85434397f6640cb777ea52cdb/nilf.units.json)
+short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together from the framework root. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -55,45 +55,49 @@ git clone https://github.com/exec-software/exec-nilf-research-stillwater.git &&
   cd exec-nilf-research-stillwater
 ```
 
-From the Stillwater root, build the tested framework revision in a fresh
-sibling directory. For an existing checkout at this revision, set `NIL_SDK`
-to its root and start at the submodule update step.
+From the Stillwater root, clone the framework into a fresh sibling directory.
+If you already have this revision, skip the clone and checkout. Run
+`./djinn package` from its root. The first run downloads the pinned
+components and Execute kit, then builds and stages the host tools.
 
 ```sh
-export NIL_SDK="$(dirname "$PWD")/exec-nilf"
 (
   set -e
-  git clone --no-checkout https://github.com/exec-software/exec-nilf.git "$NIL_SDK"
-  git -C "$NIL_SDK" checkout --detach 76668871ca2a4da85434397f6640cb777ea52cdb
-  git -C "$NIL_SDK" submodule update --init --recursive
-  cmake -S "$NIL_SDK" -B "$NIL_SDK/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DNIL_ENABLE_LLVM=ON -DBUILD_TESTING=ON
-  cmake --build "$NIL_SDK/build" --parallel 4 --target \
-    nilcompiler nilassembler nilinterpreter nilbuild niltest nilprofile hive_sdk
-  python3 -I tools/sculpt.py --check
+  git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
+  cd ../exec-nilf
+  git checkout --detach fdc2b47dca18a5f435a39198329137e44d957468
+  ./djinn package
 )
 ```
 
-The last command verifies all five checked-in graphs without rewriting them.
-An empty `hive/` or missing unit `CMakeLists.txt` usually means the submodule
-step was skipped. For an existing project, keep local changes in each unit
-before switching revisions. The Stillwater Python tools honor `NIL_SDK`
-first and still recognize the older sibling directories `exec-nil-framework`
-and `stillwater-nil`.
+Use the staged package for both Djinn and Python. Run these commands
+from Stillwater. The helper looks for the sibling checkout by default.
+If `NIL_SDK` already points elsewhere, run `unset NIL_SDK` first or
+export the absolute path of your chosen framework checkout.
+
+```sh
+NIL_SDK="$(python3 -I tools/nil_paths.py)" &&
+  export NIL_SDK PYTHONPATH="$NIL_SDK/hive.zip" &&
+  python3 -I tools/sculpt.py --check
+```
+
+At this revision the package is `.execute/djinn-void/packages/nilf-v1.0.0`
+inside the framework checkout. It contains the executables, `nilstd` and
+`hive.zip`. The last command checks all five graphs without rewriting them.
+If Djinn reports a component mismatch, preserve local edits and follow
+the [framework recovery steps](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/docs/djinn.md#resolve-a-mismatch).
 
 ## Render a frame
 
-Run the remaining commands from the Stillwater repository root. The
-[Execute starter kit](https://github.com/exec-software/exec) supplies
-the project layout. The bundled Djinn launcher includes live rendering.
+Run the remaining commands from the Stillwater root. The
+[Execute starter kit](https://github.com/exec-software/exec/tree/ad806a663b933b35d7dfb36cdf22b795634f3937)
+supplies the project driver. Run setup once for a fresh clone.
+Djinn's `ci` command inspects the project, checks the code, runs the
+tests and builds the renderer.
 
 ```sh
-export PYTHONPATH="$NIL_SDK/build/hive.zip"
 sh setup.sh --name nilf-research-stillwater
-.execute/djinn.an inspect
-.execute/djinn.an check
-.execute/djinn.an test
-.execute/djinn.an build
+.execute/djinn.an ci
 .execute/djinn.an run -- artifacts/stillwater.tga 37 0 2
 ```
 
@@ -117,12 +121,13 @@ frame and a JSON digest without a display, run
 ![Stillwater inspector showing the landscape, the probed operation and a terrain setting](artifacts/inspector.png)
 
 To move the path, leave the viewer open. Start Python in a second terminal
-at the project root. Adjust the SDK path if you used a different directory.
+at the project root. If the checkout is elsewhere, export its absolute
+path as `NIL_SDK` in this terminal too.
 
 ```sh
-export NIL_SDK="${NIL_SDK:-$(dirname "$PWD")/exec-nilf}"
-export PYTHONPATH="$NIL_SDK/build/hive.zip"
-python3
+NIL_SDK="$(python3 -I tools/nil_paths.py)" &&
+  export NIL_SDK PYTHONPATH="$NIL_SDK/hive.zip" &&
+  python3
 ```
 
 This example changes a tracked source file. Start with an unmodified
@@ -162,11 +167,13 @@ and checks that the name, selection and edition counter survive the edit.
 
 Choose a new directory with no symlinks or `..` in its path. These commands
 save the Windfall revision beside the checkout and build it independently.
+The snapshot contains just the postcard sources and a NIL project manifest,
+so use the packaged `nilbuild` directly for this export.
 
 ```sh
 windfall="$(dirname "$(pwd -P)")/windfall"
 python3 code/postcards/drive.py --freeze "$windfall" &&
-  (cd "$windfall" && "$NIL_SDK/build/bin/nilbuild" build --sdk "$NIL_SDK")
+  (cd "$windfall" && "$NIL_SDK/nilbuild" build --sdk "$NIL_SDK")
 ```
 
 Restoring a source snapshot preserves compatible VM state. It cannot undo

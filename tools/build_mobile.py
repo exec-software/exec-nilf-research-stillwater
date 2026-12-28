@@ -10,15 +10,15 @@ import tempfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nil_paths import ROOT, mobile_root, sdk_root
+from nil_paths import ROOT, host_bin, mobile_root, sdk_root
 
 HOST_TOOLS = ("nilbuild", "nilcompiler", "nilassembler")
 
 
 def build(args):
     kit = args.kit.expanduser().resolve()
-    sdk = args.sdk.expanduser().resolve()
-    tools = sdk / "build/bin" if (sdk / "build/bin").is_dir() else sdk
+    sdk = sdk_root(args.sdk)
+    tools = host_bin(sdk)
     mobile = kit / "sdk"
     if not (kit / "nilmobile").is_file():
         raise FileNotFoundError(f"Missing {kit / 'nilmobile'}. Set NIL_MOBILE or --kit.")
@@ -54,8 +54,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--kit", type=Path, help="mobile kit checkout (NIL_MOBILE)",
                         default=mobile_root())
-    parser.add_argument("--sdk", type=Path, help="Hivemind checkout or installed SDK (NIL_SDK)",
-                        default=sdk_root())
+    parser.add_argument("--sdk", type=Path, help="Hivemind checkout or installed SDK (NIL_SDK)")
     parser.add_argument("--target", choices=("android", "desktop"), default="android")
     parser.add_argument("--abi", choices=("arm64-v8a", "x86_64"), action="append", default=[],
                         help="Android ABI, repeatable (default builds both)")

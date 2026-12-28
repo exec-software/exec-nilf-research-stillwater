@@ -9,7 +9,6 @@ Stillwater turns a seed and camera position into a pixel-art landscape. It draws
 Follow the [toolchain setup](../readme.md#build-the-toolchain) and build the project with Djinn from the Stillwater root. The entry point is `code/terrain/main.hvb`. The resulting executable bundles the NIL interpreter. Single renders need neither Python nor image libraries. The `--` separator sends options such as `--help` to Stillwater.
 
 ```sh
-export NIL_SDK="${NIL_SDK:-$(cd ../exec-nilf && pwd)}"
 app=.execute/djinn-void/stillwater/stillwater
 "$app" --strict-bounds -- --help
 "$app" --strict-bounds -- artifacts/lookout.tga 37 0 2
@@ -40,10 +39,11 @@ decoder and the resize, probe and error states, run
 The Djinn command below starts the SDK watcher and forwards `--live` to the renderer. The equivalent SDK command shows the two include paths the application needs. Use one command at a time. The optional `--events` log needs a fresh name for each session.
 
 ```sh
+NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
 .execute/djinn.an live -- --live artifacts/live.tga 37 0 1
 
-PYTHONPATH="$NIL_SDK" python3 -m hive.live code/terrain/main.hvb \
-  -I "$NIL_SDK/nilstd/src" -I "$PWD/code/terrain" \
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive.live code/terrain/main.hvb \
+  -I "$NIL_SDK/nilstd" -I "$PWD/code/terrain" \
   --events artifacts/live.ndjson -- --live artifacts/live.tga 37 0 1
 ```
 
@@ -118,34 +118,31 @@ The generator’s `span` helper traces a loop body once. A mutable counter in th
 Four unit tests contain 17 graph assertions covering the lookout elevation and stairs, clipped framebuffer writes, color interpolation and the 3× TGA header. The render check runs an already-built artifact in a temporary directory. It compares each unscaled TGA against a saved digest for three seed and camera pairs, checks every doubled pixel, preserves spaces in the reported output path and exercises failure paths.
 
 ```sh
-export NIL_SDK="${NIL_SDK:-$(cd ../exec-nilf && pwd)}"
-bin="$NIL_SDK/build/bin"
+NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
 src=code/terrain/main.hvb
-for file in code/terrain/*.hvb; do "$bin/nilassembler" --hvb-check "$file"; done
-"$bin/nilassembler" --hvb-dump "$src" > .execute/djinn-void/terrain-nodes.json
-"$bin/niltest" run -I "$NIL_SDK/nilstd/src" -I "$PWD/code/terrain" "$src"
-"$bin/nilcompiler" -q --no-bundle -I "$NIL_SDK/nilstd/src" -I "$PWD/code/terrain" \
+for file in code/terrain/*.hvb; do "$NIL_SDK/nilassembler" --hvb-check "$file"; done
+"$NIL_SDK/nilassembler" --hvb-dump "$src" > .execute/djinn-void/terrain-nodes.json
+"$NIL_SDK/niltest" run -I "$NIL_SDK/nilstd" -I "$PWD/code/terrain" "$src"
+"$NIL_SDK/nilcompiler" -q --no-bundle -I "$NIL_SDK/nilstd" -I "$PWD/code/terrain" \
   "$src" -o .execute/djinn-void/terrain.nil
 python3 tools/verify_live.py --calls .execute/djinn-void/terrain.nil
 python3 tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 ```
 
-The graph inspector gives each test its own set of operation IDs. In a framework checkout, list every graph or inspect just the TGA header assertions.
+The graph inspector gives each test its own set of operation IDs. Use the packaged Python module to list every graph or inspect just the TGA header assertions.
 
 ```sh
-PYTHONPATH="$NIL_SDK" python3 -m hive "$src"
-PYTHONPATH="$NIL_SDK" python3 -m hive "$src" \
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$src"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$src" \
   'test:The 3x TGA header stores both dimensions in little-endian order'
 ```
-
-With an installed SDK, use `PYTHONPATH="$NIL_SDK/hive.zip"` instead.
 
 With an LLVM-enabled build, run the same tests on both backends and verify the native artifact.
 
 ```sh
-"$bin/niltest" run --target all -I "$NIL_SDK/nilstd/src" -I "$PWD/code/terrain" "$src"
+"$NIL_SDK/niltest" run --target all -I "$NIL_SDK/nilstd" -I "$PWD/code/terrain" "$src"
 native=.execute/djinn-void/stillwater-native
-"$bin/nilcompiler" --native -I "$NIL_SDK/nilstd/src" -I "$PWD/code/terrain" "$src" -o "$native"
+"$NIL_SDK/nilcompiler" --native -I "$NIL_SDK/nilstd" -I "$PWD/code/terrain" "$src" -o "$native"
 python3 tools/verify_render.py "$native"
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
@@ -158,6 +155,17 @@ The default live test uses a private source copy. With `--djinn` it runs the pro
 
 ## Change the scene
 
-The compiler reads the checked-in Hivemind, Ny and Matrix sources directly. For regeneration, point `NIL_SDK` at an installed SDK containing `hive.zip` or at a framework checkout. The optional development script `tools/sculpt.py` imports the shared `hive` API from that location. Use a version with `@test`, typed arrays, tuples, formatted text, lazy choices, early returns, reload points and named state. Python reads the SDK archive in place. With `NIL_SDK` unset, the script checks the sibling folders `exec-nilf`, `exec-nil-framework` and `stillwater-nil` in order. If the new checkout has empty source directories, run `git submodule update --init --recursive` from the framework root. Run `python3 tools/sculpt.py --check` for a read-only comparison. Run `python3 tools/sculpt.py` to regenerate the Hivemind files after changing the scene description. Keep the generator in sync with any direct binary edits before regenerating. The renderer calculates terrain, pixel colors and file bytes at runtime.
+The compiler reads the checked-in Hivemind, Ny and Matrix sources directly.
+The optional generator `tools/sculpt.py` imports the shared `hive` API from
+the host package. With `NIL_SDK` unset, the Python tools check the sibling
+folders `exec-nilf`, `exec-nil-framework` and `stillwater-nil` in order.
+Run `./djinn package` in the framework root after switching revisions.
+You can also point `NIL_SDK` directly at an installed SDK containing `hive.zip`.
+
+Run `python3 tools/sculpt.py --check` for a read-only comparison. Run
+`python3 tools/sculpt.py` to regenerate the Hivemind files after changing
+the scene description. Keep the generator in sync with any direct binary
+edits before regenerating. The renderer calculates terrain, pixel colors
+and file bytes at runtime.
 
 After an intentional visual change, inspect the new output before updating the reference digests in `tools/verify_render.py` and the preview in `artifacts/stillwater.png`.

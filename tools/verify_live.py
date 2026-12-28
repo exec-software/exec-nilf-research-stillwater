@@ -11,12 +11,12 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nil_paths import ROOT, hive_path, sdk_root
+from nil_paths import ROOT, hive_path, host_bin, sdk_root
 from verify_render import FRAMES, read_frame
 
 SDK = sdk_root()
-BIN = SDK / "build/bin" if (SDK / "build/bin").is_dir() else SDK
-STDLIB = SDK / "nilstd/src" if (SDK / "nilstd/src").is_dir() else SDK / "nilstd"
+BIN = host_bin(SDK)
+STDLIB = SDK / "nilstd" if BIN == SDK else SDK / "nilstd/src"
 sys.path.insert(0, str(hive_path(SDK)))
 from hive import LiveError, LiveSession, Source
 
@@ -63,7 +63,8 @@ def text_edit(path, old, new):
 
 
 def graph_edit(path, function, old, new):
-    source = Source(path, includes=(path.parent, STDLIB))
+    source = Source(path, compiler=BIN / "nilcompiler", assembler=BIN / "nilassembler",
+                    includes=(path.parent, STDLIB))
     matches = [
         record["id"]
         for record in source.nodes(function)

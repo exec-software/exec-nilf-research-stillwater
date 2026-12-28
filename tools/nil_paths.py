@@ -3,9 +3,11 @@
 
 import os
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
+HOST_TOOLS = ("nilbuild", "nilcompiler", "nilassembler", "nilinterpreter", "niltest")
 
 
 def _sibling(variable, *names):
@@ -18,8 +20,47 @@ def _sibling(variable, *names):
     return ROOT.parent / names[0]
 
 
-def sdk_root():
-    return _sibling("NIL_SDK", "exec-nilf", "exec-nil-framework", "stillwater-nil")
+def _require_package(folder):
+    missing = [name for name in HOST_TOOLS
+               if not (folder / name).is_file() or not os.access(folder / name, os.X_OK)]
+    missing.extend(name for name in ("nilstd/prelude.ny", "hive.zip")
+                   if not (folder / name).is_file())
+    if missing:
+        raise SystemExit(
+            f"Incomplete NIL package at {folder} (missing {', '.join(missing)}). "
+            "Run ./djinn package in the framework checkout or set NIL_SDK to a complete SDK."
+        )
+    return folder.resolve()
+
+
+def sdk_root(path=None):
+    """Prefer one version-matched Djinn package over previous in-tree builds."""
+    root = (Path(path).expanduser().resolve() if path is not None
+            else _sibling("NIL_SDK", "exec-nilf", "exec-nil-framework", "stillwater-nil"))
+    if (root / "hive.zip").is_file() or (root / "nilstd/prelude.ny").is_file():
+        return _require_package(root)
+    output = root / ".execute/djinn-void"
+    packages = output / "packages"
+    if packages.is_dir() and (root / "VERSION").is_file():
+        with (root / "VERSION").open("rb") as stream:
+            release = stream.read(257)
+        if len(release) > 256 or not re.fullmatch(rb"[0-9]+[.][0-9]+[.][0-9]+", release.strip()):
+            raise SystemExit(f"Invalid framework version in {root / 'VERSION'}")
+        version = release.strip().decode("ascii")
+        for prefix in ("nilf-v", "nil-framework-v"):
+            package = packages / (prefix + version)
+            if package.exists() or package.is_symlink():
+                return _require_package(package)
+    for installed in (output / "sdk", root / "sdk"):
+        if (installed / "hive.zip").is_file():
+            return _require_package(installed)
+    if (root / "djinn").is_file() and (root / "nilf.units.json").is_file():
+        raise SystemExit(f"Run ./djinn package in {root} to build the NIL host tools.")
+    return root
+
+
+def host_bin(sdk):
+    return sdk if (sdk / "hive.zip").is_file() else sdk / "build/bin"
 
 
 def mobile_root():
@@ -39,3 +80,7 @@ def hive_path(sdk):
             "in that framework checkout, then build the tools from its root."
         )
     raise SystemExit(f"Set NIL_SDK to a framework checkout or SDK with hive.zip. Tried {sdk}")
+
+
+if __name__ == "__main__":
+    print(_require_package(sdk_root()))

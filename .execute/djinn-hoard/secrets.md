@@ -4,7 +4,7 @@ Use `djinn notes` for proprietary research in a public project. Keep credentials
 keys, signing material, personal data and regulated records outside the project.
 The older `seal` and `vault` commands expose names and plaintext digests in a
 local index. Never publish that index or use it for IP notes.
-The [December 25 review](security-review-2026-12-25.md) records the checks,
+The [December 25 review](https://github.com/exec-software/exec/blob/ad806a663b933b35d7dfb36cdf22b795634f3937/docs/security-review-2026-12-25.md) records the checks,
 their results and remaining limits. Keep using disposable data until the new
 format and implementation have had an independent review.
 
@@ -86,7 +86,7 @@ Observers can see the format, object count, approximate sizes and Git history.
 The two layers depend on one local private key. Compromise of that key and
 passphrase exposes past revisions. Authentication detects edits but cannot
 prove that a valid old object was not replayed or removed. See
-[ADR 0006](adr/0006-private-notebook-objects.md) for the format and trust model.
+[ADR 0006](https://github.com/exec-software/exec/blob/ad806a663b933b35d7dfb36cdf22b795634f3937/docs/adr/0006-private-notebook-objects.md) for the format and trust model.
 
 ## Keep secrets out of commits
 
@@ -130,7 +130,7 @@ files, so use a private, untracked destination. Keep production IP out of
 these repositories during evaluation.
 
 The following limits describe the Djinn audit command and the managed NIL
-and Rust build gates. The [CMake](cmake.md) and [generic project](projects.md)
+and Rust build gates. The [CMake](https://github.com/exec-software/exec/blob/ad806a663b933b35d7dfb36cdf22b795634f3937/docs/cmake.md) and [generic project](https://github.com/exec-software/exec/blob/ad806a663b933b35d7dfb36cdf22b795634f3937/docs/projects.md)
 drivers have separate source checks. Run the staged gate explicitly before
 a Git commit.
 
