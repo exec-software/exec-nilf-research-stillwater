@@ -22,6 +22,7 @@ from hive import (
     current,
     fn,
     format_text,
+    layout,
     link,
     loop,
     module,
@@ -33,6 +34,7 @@ from hive import (
     test,
     tuple_,
     unit,
+    writer,
 )
 
 # Named runtime state survives code edits and input-only runs within this VM.
@@ -485,6 +487,11 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
         branch(both(alt == 0, ground < H), lambda: line(p, x - 2, ground + 3, n % 7 + 5, 0xFEB372))
 
 
+@fn(defer=True)
+def sail(p: "array<i32>", x, y) -> None:
+    sail_shape(p, x, y, line, box)
+
+
 def sail_shape(p, x, y, line, box, flutter=None):
     line(p, x - 20, y + 4, 42, 0xFFB667)
     line(p, x - 10, y + 6, 23, 0xEA835A)
@@ -504,11 +511,6 @@ def sail_shape(p, x, y, line, box, flutter=None):
         line(p, x + 2, y - 28 + flutter, 3, 0xF34F38)
     line(p, x - 5, y + 8, 11, 0x914657)
     line(p, x - 2, y + 11, 8, 0xE07857)
-
-
-@fn
-def sail(p: "array<i32>", x, y):
-    sail_shape(p, x, y, line, box)
 
 
 # Uncompressed 24-bit, top-left-origin TGA. Width and height are little-endian.
@@ -609,35 +611,37 @@ def stage(p: "array<i32>", seed, cam, samples: "array<i32>", land: "array<i32>")
     return 0
 
 
+STROKE = layout("i32", "i32", "i32", "rgb")
+
+
 @fn
 def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     # Split a run wherever it passes behind the foreground. Four i32s
     # describe a visible span. Propagate overflow without partial commands.
     branch(any_of(at < 0, lambda: y < 0, lambda: y >= H), lambda: ret(at))
-    count = cell(at)
-    start = cell(-1)
+    left = (x < 0).select(0, x)
     end = x + width
     right = (end > W).select(W, end)
+    branch(left >= right, lambda: ret(at))
+    rows = writer(out, STROKE, start=at)
+    row = y * W
+    start = cell(left)
 
-    @span((x < 0).select(0, x), right + 1)
+    # The current run starts just after the last occluder. Flush it at
+    # the next occluder or at the clipped edge, without a sentinel pixel.
+    def flush(stop):
+        first = start.v
+        branch(first < stop, lambda: rows.emit(first, y, stop - first, color))
+
+    @span(left, right)
     def scan(col):
-        visible = all_of(col < right, lambda: land[y * W + col] == 0)
-        @when(both(visible, start.v < 0))
-        def begin():
-            start.v = col
+        @when(land[row + col] != 0)
+        def hidden():
+            flush(col)
+            start.v = col + 1
 
-        @when(both(visible == False, start.v >= 0))
-        def flush():
-            i = count.v
-            branch(i + 4 > out.method("len").cast("i32"), lambda: ret(-1))
-            out[i] = start.v
-            out[i + 1] = y
-            out[i + 2] = col - start.v
-            out[i + 3] = color
-            count.v = i + 4
-            start.v = -1
-
-    return count.v
+    flush(right)
+    return rows.used
 
 
 @fn(public=True)

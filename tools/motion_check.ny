@@ -20,8 +20,22 @@ fn scene(seed: i32, cam: i32, first: i32, export_frames: bool) -> bool
     let output = new_u8(442754, 0 as u8)
     if landscape::paint(still, seed, cam, samples) != 0 then return false end if
     if landscape::stage(backdrop, seed, cam, samples, land) != 0 then return false end if
-    let tiny = new_with_value(3, 0)
+    # A short tail must keep its original bytes, including after a
+    # successful record. Later dashes cannot clear the failure cursor.
+    let tiny = new_with_value(3, -77)
     if landscape::motion(tiny, land, seed, cam, 13) != -1 then return false end if
+    for j in range(3)
+        if tiny[j] != -77 then return false end if
+    end for
+    let partial = new_with_value(7, -77)
+    if landscape::motion(partial, land, seed, cam, 13) != -1 then return false end if
+    if landscape::motion(strokes, land, seed, cam, 13) < 8 then return false end if
+    for j in range(4)
+        if partial[j] != strokes[j] then return false end if
+    end for
+    for j in range(3)
+        if partial[j + 4] != -77 then return false end if
+    end for
     let mut tick = 0
     while tick <= 60 do
         let time = if tick == 0 then 0 else first + tick end if
