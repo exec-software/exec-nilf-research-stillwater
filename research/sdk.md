@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/8ab53587dab03d8beb313a1db38ba12205c4cc8b)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/45b0a147f3f339c33557b9172a8e2228a9c60c0e)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -10,6 +10,12 @@ uses `vm.profile(frames=120, group="function")` to compare the same
 animation ticks across an in-memory graph edit. See
 [the generator](../tools/sculpt.py) for the deferred sail helper and
 checked `writer` used to emit four-element drawing records.
+
+The [graph comparison](../docs/terrain.md#compare-two-motion-graphs) pairs
+`Source.eager_calls("motion")` with `vm.profile(group="target")` to
+locate strict selections and count actual calls before and after an edit.
+`bright.choose(lambda: warm(), lambda: cool())` runs only one color
+calculation in the VM. `bright.select(warm(), cool())` runs both.
 
 Hivemind is a binary source frontend for NIL. A module is a stream of
 declarations in a `.hvb` file. A function can contain a graph of numbered

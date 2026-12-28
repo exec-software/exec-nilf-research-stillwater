@@ -659,30 +659,37 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
 
         @span(0, 340)
         def fleck(i):
-            y = 124 + call("contours::scatter", i, 32, seed) % 163
             n = call("contours::scatter", i, 52, seed)
             t = (tick + n) % 48
             strength = 24 - wave(t, 24)
-            half = (y - 121) // 3 + 19
-            position = call("contours::scatter", i, 11, seed)
-            bright = i < 135
-            x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
-            x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)
             size = strength * (4 + n % 12) // 24
-            c = bright.select(blend(0xF79D6A, 0xFFF2B1, strength, 24),
-                              blend(0xEEA38B, 0x477B9E, y - 121, 167))
-            dash(x - size // 2, y, size, c)
 
-            @when(both(bright, both(n % 5 == 0, strength > 20)))
-            def sparkle():
-                dash(x, y - 1, 1, 0xFFF3BC)
-                dash(x, y + 1, 1, 0xFFF3BC)
+            # At sparkle strength even the shortest fleck is visible.
+            # A zero-width fleck needs neither position nor color.
+            @when(size > 0)
+            def visible():
+                y = 124 + call("contours::scatter", i, 32, seed) % 163
+                half = (y - 121) // 3 + 19
+                position = call("contours::scatter", i, 11, seed)
+                bright = i < 135
+                x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
+                x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)
+                color = bright.choose(
+                    lambda: blend(0xF79D6A, 0xFFF2B1, strength, 24),
+                    lambda: blend(0xEEA38B, 0x477B9E, y - 121, 167),
+                )
+                dash(x - size // 2, y, size, color)
+
+                @when(both(bright, both(n % 5 == 0, strength > 20)))
+                def sparkle():
+                    dash(x, y - 1, 1, 0xFFF3BC)
+                    dash(x, y + 1, 1, 0xFFF3BC)
 
     for i, (x, y) in enumerate(FLOCK):
         # Stagger the wing beats and let each bird clear an edge before wrapping.
         u = (x - cam // 3 + tick // 2 + 8) % (W + 16) - 8
         v = y + wave(tick // 6 + i + 3, 9) - (6 - i)
-        wing = (tick == 0).select(0, wave(tick + i * 3, 8) // 2 - 1)
+        wing = (tick == 0).choose(lambda: 0, lambda: wave(tick + i * 3, 8) // 2 - 1)
         # Keep the inner wing feathers connected throughout the upstroke.
         joint = (wing + 1) // 2
         dash(u - 3, v + wing, 1, 0x4B3558)
@@ -701,7 +708,7 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
 
     x = 329 - cam + wave(tick // 6 + 12, 24) - 12
     y = 207 + wave(tick + 12, 24) // 8 - 1
-    flutter = (tick == 0).select(0, wave(tick, 8) // 3 - 1)
+    flutter = (tick == 0).choose(lambda: 0, lambda: wave(tick, 8) // 3 - 1)
     sail_shape(out, x, y, strip, rectangle, flutter)
     return count.v
 
