@@ -11,9 +11,9 @@ from pathlib import Path
 from tkinter import font
 
 if __package__:
-    from .frame_io import HEIGHT, WIDTH, read_frame
+    from .frame_io import HEIGHT, WIDTH, compare_frames, read_frame
 else:
-    from frame_io import HEIGHT, WIDTH, read_frame
+    from frame_io import HEIGHT, WIDTH, compare_frames, read_frame
 
 HEADER, CONTROLS = 48, 50
 FOOTER = CONTROLS + 84
@@ -28,10 +28,14 @@ def read_tga(path: Path) -> tuple[int, int, bytes]:
 
 def _ppm(data):
     width, height = struct.unpack_from("<HH", data, 12)
-    pixels = bytearray(data[18:])
+    return width, height, _rgb(width, height, data[18:])
+
+
+def _rgb(width, height, bgr):
+    pixels = bytearray(bgr)
     # Tk's binary PPM reader expects RGB instead of TGA's BGR.
     pixels[0::3], pixels[2::3] = pixels[2::3], pixels[0::3]
-    return width, height, f"P6\n{width} {height}\n255\n".encode("ascii") + pixels
+    return f"P6\n{width} {height}\n255\n".encode("ascii") + pixels
 
 
 def _text(value):
@@ -151,6 +155,10 @@ class Preview:
         self.root = root
         self.session = Session(status=status)
         self.image = self._source = None
+        self._frame = self._reference = self.delta = None
+        self._pinned_image = self._highlight = self._overlay = None
+        self._split = WIDTH // 2
+        self._changes_only = self._dragging = False
         self._scale = 0
         self._size = None
         self.frame_generation = self.frame_run = None
@@ -223,6 +231,8 @@ class Preview:
         self._seed_group = stepper("SEED", self.seed, 1, "−", "+")
         self._camera_group = stepper("CAMERA", self.camera, 8, "←", "→")
         self.render_button = button("Render  ↵", self.render, primary=True)
+        self.pin_button = button("Pin frame", self.toggle_pin, primary=True)
+        self.diff_button = button("Changes", self.toggle_changes, primary=True)
         self._hint = tk.Label(self._bar, font=self._fonts["body"], bg=PANEL, fg=MUTED,
                               text="[ ]  Seed ±1       ← →  Camera ±8", anchor="e")
         for value in (self.seed, self.camera):
@@ -232,20 +242,30 @@ class Preview:
             self.root.bind(f"<{key}>", lambda e, v=value, n=step: self._key(e, v, n))
         for key in ("Return", "KP_Enter"):
             self.root.bind(f"<{key}>", lambda _: self.render())
-        self.canvas.bind("<Button-1>", lambda _: self.canvas.focus_set())
+        for key, action in (("p", self.toggle_pin), ("d", self.toggle_changes)):
+            self.root.bind(f"<{key}>", lambda e, fn=action: self._shortcut(e, fn))
+        self.canvas.bind("<Button-1>", self._press)
+        self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<ButtonRelease-1>", self._release)
         self._sync_controls()
 
     def _place_controls(self, width, top):
         self._bar.place(x=0, y=top, width=width, height=CONTROLS - 1)
-        compact = width < 650
-        x = 12 if compact else 16
-        for group, label in ((self._seed_group, 43), (self._camera_group, 66)):
-            for widget, size in zip(group, (label, 28, 52, 28) if compact else (label + 6, 34, 68, 34)):
+        compact = width < 800
+        x = 8 if compact else 16
+        for group, label in ((self._seed_group, 38), (self._camera_group, 62)):
+            for widget, size in zip(group, (label, 23, 42, 23) if compact else (label + 9, 32, 64, 32)):
                 widget.place(x=x, y=9, width=size, height=32)
                 x += size
-            x += 12 if compact else 28
-        right = width - (102 if compact else 126)
-        self.render_button.place(x=right, y=8, width=90 if compact else 110, height=34)
+            x += 8 if compact else 20
+        right = width - (80 if compact else 126)
+        self.render_button.place(x=right, y=8, width=72 if compact else 110, height=34)
+        self._compact = compact
+        self._sync_comparison()
+        for widget in (self.pin_button, self.diff_button):
+            size = 55 if compact else 93
+            widget.place(x=x, y=8, width=size, height=34)
+            x += size + (5 if compact else 8)
         available = right - x - 12
         if available >= 225:
             self._hint.place(x=x, y=9, width=available, height=32, anchor="nw")
@@ -255,6 +275,75 @@ class Preview:
     def set_renderer(self, request):
         self._renderer = request
         self._sync_controls()
+
+    def _sync_comparison(self):
+        pinned = self._reference is not None
+        compact = getattr(self, "_compact", False)
+        for widget, enabled, active, label in (
+            (self.pin_button, pinned or self._frame is not None, pinned,
+             "Unpin" if pinned else ("Pin" if compact else "Pin frame")),
+            (self.diff_button, self.delta is not None, self._changes_only,
+             ("Split" if self._changes_only else ("Diff" if compact else "Changes"))),
+        ):
+            widget.configure(text=label, state="normal" if enabled else "disabled",
+                             bg="#31556a" if active else "#243246", fg=MINT if active else TEXT,
+                             activebackground="#3a4e64", activeforeground=TEXT)
+
+    def _shortcut(self, event, action):
+        if not isinstance(event.widget, tk.Entry):
+            action()
+            return "break"
+
+    def pin(self, data, label):
+        """Retain one immutable frame, independent of the renderer's output path."""
+        self._pinned_image = tk.PhotoImage(master=self.root, data=_ppm(data)[2], format="ppm")
+        self._reference, self._pin_label = data, _text(label)
+        self._split = WIDTH // 2
+        self._changes_only = False
+        self._compare()
+        self._draw()
+
+    def toggle_pin(self):
+        if self._reference is not None:
+            self._reference = self._pinned_image = self._highlight = self.delta = None
+            self._dragging = self._changes_only = False
+            self._draw()
+        elif self._frame is not None:
+            self.pin(self._frame, self._frame_label)
+
+    def toggle_changes(self):
+        if self.delta is not None:
+            self._dragging = False
+            self._changes_only = not self._changes_only
+            self._draw()
+
+    def _compare(self):
+        if self._reference is None or self._frame is None:
+            return
+        self.delta = compare_frames(self._reference, self._frame, highlight=True)
+        self._highlight = tk.PhotoImage(master=self.root, format="ppm",
+                                        data=_rgb(WIDTH, HEIGHT, self.delta.highlight))
+
+    def _origin(self):
+        return ((self.canvas.winfo_width() - WIDTH * self._scale) // 2,
+                HEADER + (self.canvas.winfo_height() - HEADER - FOOTER - HEIGHT * self._scale) // 2)
+
+    def _press(self, event):
+        self.canvas.focus_set()
+        if self.delta is not None and not self._changes_only:
+            x, y = self._origin()
+            self._dragging = (x <= event.x <= x + WIDTH * self._scale
+                              and y <= event.y < y + HEIGHT * self._scale)
+            self._drag(event)
+
+    def _drag(self, event):
+        if self._dragging:
+            self._split = max(0, min(WIDTH, (event.x - self._origin()[0]) // self._scale))
+            self._draw_comparison()
+
+    def _release(self, event):
+        self._drag(event)
+        self._dragging = False
 
     @property
     def editable(self):
@@ -306,6 +395,7 @@ class Preview:
             state="normal" if enabled and valid else "disabled",
             bg=MINT if enabled and valid else "#243246",
         )
+        self._sync_comparison()
 
     def render(self):
         """Send one validated request. The watcher acknowledges it asynchronously."""
@@ -347,7 +437,9 @@ class Preview:
 
     def frame(self, path: Path, *, data=None):
         """Replace the image only after decoding and scaling have both succeeded."""
-        width, height, ppm = read_tga(Path(path)) if data is None else _ppm(data)
+        if data is None:
+            data = read_frame(path)
+        width, height, ppm = _ppm(data)
         try:
             source = tk.PhotoImage(master=self.root, data=ppm, format="ppm")
             scale = self._fit()
@@ -359,7 +451,10 @@ class Preview:
         self.filename = Path(path).name
         self.frame_generation = self.session.generation
         self.frame_run = self.session.run
+        self._frame = data
+        self._frame_label = f"G{self.frame_generation} R{self.frame_run}  ·  {self._active[0]} / {self._active[1]}"
         self._size = (width, height)
+        self._compare()
         self._draw()
 
     def _fit(self):
@@ -404,6 +499,51 @@ class Preview:
         )
         return x + (-1 if right else 1) * face.measure(text)
 
+    def _draw_comparison(self):
+        c = self.canvas
+        c.delete("comparison")
+        self._overlay = None
+        if self.delta is None:
+            return
+        x, y = self._origin()
+        w, h = WIDTH * self._scale, HEIGHT * self._scale
+        cut = self._split * self._scale
+        if self._changes_only:
+            self._overlay = self._scaled(self._highlight, self._scale)
+        elif cut:
+            # Keep the original live image intact. Copy just the visible part of the pin.
+            self._overlay = tk.PhotoImage(master=self.root)
+            step = self._pinned_image.width() // WIDTH
+            c.tk.call(self._overlay, "copy", self._pinned_image, "-from", 0, 0,
+                      self._split * step, HEIGHT * step, "-subsample", step, "-zoom", self._scale)
+        if self._overlay is not None:
+            c.create_image(x, y, image=self._overlay, anchor="nw", tags="comparison")
+
+        def badge(left, text, color, space):
+            face = self._fonts["label"]
+            if face.measure(text) + 34 > space:
+                text = text.split("  ")[0]
+            width = face.measure(text) + 20
+            if width + 20 > space:
+                return
+            start = x + 10 if left else x + w - 10 - width
+            c.create_rectangle(start, y + 10, start + width, y + 36,
+                               fill=PANEL, outline="", tags="comparison")
+            c.create_text(start + 10, y + 23, text=text, font=face, fill=color,
+                          anchor="w", tags="comparison")
+
+        if self._changes_only:
+            return
+        badge(True, "PINNED  " + self._pin_label, AMBER, cut)
+        badge(False, "LIVE  " + self._frame_label, MINT, w - cut)
+        mid = y + h // 2
+        u = x + cut
+        c.create_line(u, y, u, y + h, width=2, fill=TEXT, tags="comparison")
+        c.create_oval(u - 14, mid - 14, u + 14, mid + 14, fill=PANEL, outline=TEXT, tags="comparison")
+        for sign in (-1, 1):
+            c.create_line(u + sign * 4, mid - 4, u + sign * 8, mid, u + sign * 4, mid + 4,
+                          width=2, fill=TEXT, tags="comparison")
+
     def _draw(self):
         c, session = self.canvas, self.session
         w, h = c.winfo_width(), c.winfo_height()
@@ -412,6 +552,7 @@ class Preview:
         c.delete("ui")
         bottom = h - FOOTER
         c.coords(self._image_id, w // 2, (HEADER + bottom) // 2)
+        self._draw_comparison()
         if self.image is None:
             notice = "Waiting for the first frame" if not session.diagnostic else "No frame available"
             c.create_text(
@@ -494,4 +635,18 @@ class Preview:
                 line = f"Showing gen {self.frame_generation}  ·  run {self.frame_run}"
             elif self._values() != self._active:
                 line = f"Showing seed {self._active[0]}  ·  camera {self._active[1]}"
-            self._label(16, top + 24, line, "mono", MUTED, limit=edge - 16)
+            if self.delta is not None:
+                count = self.delta.changed
+                unit = "pixel" if count == 1 else "pixels"
+                detail = f"{count:,} {unit} changed  ·  {count / (WIDTH * HEIGHT):.2%}"
+                x = self._label(16, top + 24, detail, "mono", AMBER, limit=edge - 16)
+                if edge - x > 170:
+                    hint = "Drag to compare"
+                    if self._changes_only:
+                        hint = "No difference"
+                        if self.delta.bounds:
+                            left, upper, right, lower = self.delta.bounds
+                            hint = f"Bounds  {left}, {upper}  ·  {right - left} × {lower - upper}"
+                    self._label(x + 20, top + 24, hint, "body", MUTED, limit=edge - x - 20)
+            else:
+                self._label(16, top + 24, line, "mono", MUTED, limit=edge - 16)
