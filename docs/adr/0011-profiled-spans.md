@@ -11,7 +11,7 @@ rescanned a function for every potential integer match when editing a graph.
 
 ## Decision
 
-Use the [framework SDK with typed queries and function profiles](https://github.com/exec-software/exec-nilf/blob/5331ac5fc7668266ddfebad6b70b559e2e863fe9/docs/design/NIL-0198-regenerated-graphs.md).
+Use the [framework SDK with typed queries and function profiles](https://github.com/exec-software/exec-nilf/blob/f3ec3792c2dd32e98ae0b5bb0b03f22fd7a1f852/docs/design/NIL-0207-regenerated-graphs.md).
 Route literal edits through `Source.edit_literal` and compare costs by
 function. Extend the existing fixed-width writes to eleven samples after
 clipping. Keep the generic loop for other widths. Regenerate desktop and
