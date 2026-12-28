@@ -4,6 +4,7 @@
 import json
 import os
 import struct
+import sys
 import tempfile
 import tkinter as tk
 import unittest
@@ -12,6 +13,7 @@ from pathlib import Path
 if __package__:
     from .preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 
 

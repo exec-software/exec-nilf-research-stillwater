@@ -4,12 +4,14 @@
 import argparse
 import hashlib
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 if __package__:
     from .frame_io import read_frame
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from frame_io import read_frame
 
 # Hash of the complete 512 x 288 TGA, including the orientation descriptor.

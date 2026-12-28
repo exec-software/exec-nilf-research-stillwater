@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from unittest.mock import patch
 if __package__:
     from . import nil_paths
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import nil_paths
 
 
@@ -46,7 +48,7 @@ class ToolchainPaths(unittest.TestCase):
     def checkout(self):
         root = self.parent / "exec-nilf"
         (root / "build/bin").mkdir(parents=True)
-        (root / "djinn").touch()
+        (root / "djinn.nilf.nildata").touch()
         (root / "nilf.units.json").write_text("{}")
         (root / "VERSION").write_text("1.2.3\n")
         return root
@@ -63,7 +65,7 @@ class ToolchainPaths(unittest.TestCase):
         root = self.checkout()
         packages = root / ".execute/djinn-void/packages"
         self.package(packages / "nilf-v1.2.30")
-        with self.assertRaisesRegex(SystemExit, "djinn package"):
+        with self.assertRaisesRegex(SystemExit, "djinn.an package --project"):
             nil_paths.sdk_root()
         old = self.package(packages / "nil-framework-v1.2.3")
         self.assertEqual(nil_paths.sdk_root(), old)
@@ -77,7 +79,7 @@ class ToolchainPaths(unittest.TestCase):
         package = self.package(root / ".execute/djinn-void/packages/nilf-v1.2.3")
         (package / "nilassembler").chmod(0o644)
         (package / "hive.zip").unlink()
-        with self.assertRaisesRegex(SystemExit, "nilassembler.*hive.zip.*djinn package"):
+        with self.assertRaisesRegex(SystemExit, "nilassembler.*hive.zip.*djinn.an package"):
             nil_paths.sdk_root()
 
     def test_sdk_argument_wins_over_environment_and_sibling(self):
@@ -98,7 +100,7 @@ class ToolchainPaths(unittest.TestCase):
         os.environ["NIL_SDK"] = str(package)
         self.assertEqual(nil_paths.host_bin(nil_paths.sdk_root()), package)
         (package / "nilcompiler").unlink()
-        with self.assertRaisesRegex(SystemExit, "nilcompiler.*djinn package"):
+        with self.assertRaisesRegex(SystemExit, "nilcompiler.*djinn.an package"):
             nil_paths.sdk_root()
 
     def test_invalid_framework_version(self):

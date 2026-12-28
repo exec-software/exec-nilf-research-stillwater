@@ -159,7 +159,8 @@ The compiler reads the checked-in Hivemind, Ny and Matrix sources directly.
 The optional generator `tools/sculpt.py` imports the shared `hive` API from
 the host package. With `NIL_SDK` unset, the Python tools check the sibling
 folders `exec-nilf`, `exec-nil-framework` and `stillwater-nil` in order.
-Run `./djinn package` in the framework root after switching revisions.
+From Stillwater, run `.execute/djinn.an package --project ../exec-nilf`
+after switching framework revisions and updating the submodules.
 You can also point `NIL_SDK` directly at an installed SDK containing `hive.zip`.
 
 Run `python3 tools/sculpt.py --check` for a read-only comparison. Run

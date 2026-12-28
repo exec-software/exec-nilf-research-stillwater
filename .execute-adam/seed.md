@@ -8,7 +8,7 @@ Start with [the build and run instructions](../readme.md), [the renderer guide](
 
 - Keep Hivemind source binary. Pass the `.hvb` entry point to the existing NIL compiler and use `nilassembler --hvb-check`, `--hvb-dump` and `--hvb-roundtrip` for inspection. Preserve the binary attribute in `.gitattributes`.
 - Keep the optional generator and all five terrain Hivemind files synchronized. Djinn reads the binary, Ny and Matrix sources directly.
-- Run `./djinn package` at the framework root after changing revisions. From Stillwater, run `NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK`. An old `build/bin` can still exist alongside a new package. Use the same package for Djinn, Python and mobile host tools.
+- From Stillwater, run `.execute/djinn.an package --project ../exec-nilf` after changing the framework revision and updating its submodules. Then run `NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK`. An old `build/bin` can still exist alongside a new package. Use the same package for Djinn, Python and mobile host tools.
 - Run `.execute/djinn.an ci` and validate the result with `python3 tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater`. A visual change needs a fresh render and review before changing the expected image.
 - Use `python3 tools/verify_live.py --djinn --native` to check cross-language calls, inline declarations, reloads and image parity in a scratch copy. For a desktop session run `python3 -I tools/preview.py`. For a machine-readable frame use `python3 -I tools/preview.py --headless --frames 1`.
 - The integrity detector compares scanned files against a recorded baseline. Review every reported change before accepting an intentional update with `.execute/djinn.an audit --accept-integrity`.

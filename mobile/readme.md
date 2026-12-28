@@ -40,7 +40,7 @@ git clone https://github.com/exec-software/exec-nilf-mobile.git "$NIL_MOBILE"
 )
 ```
 
-Keep `NIL_SDK` pointed at the host package built by `./djinn package`.
+Keep `NIL_SDK` pointed at the [Djinn host package](../readme.md#build-the-toolchain).
 The mobile kit manages its
 own [target runtime revision](https://github.com/exec-software/exec-nilf-mobile/blob/73b71e557c9ef92e5852a8f2ef4c083790e43c05/framework-revision.txt).
 The helper accepts `--kit` and `--sdk` overrides, then checks `NIL_MOBILE`

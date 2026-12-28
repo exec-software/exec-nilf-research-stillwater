@@ -39,14 +39,14 @@ records the change and the before-and-after measurements.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/05af9de5454bce0c9bdc35593bf94a52695aadde/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 The framework now includes Hivemind, the graph comparison tools and
-short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/nilf.units.json)
+short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/05af9de5454bce0c9bdc35593bf94a52695aadde/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
-Hivemind and profiler. Build them together from the framework root. The
+Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
 Leave them unapplied on this revision.
 
@@ -56,17 +56,16 @@ git clone https://github.com/exec-software/exec-nilf-research-stillwater.git &&
 ```
 
 From the Stillwater root, clone the framework into a fresh sibling directory.
-If you already have this revision, skip the clone and checkout. Run
-`./djinn package` from its root. The first run downloads the pinned
-components and Execute kit, then builds and stages the host tools.
+If you already have this revision, skip the clone and checkout. Initialize
+the pinned components and let Djinn build and stage the host tools.
 
 ```sh
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  cd ../exec-nilf
-  git checkout --detach fdc2b47dca18a5f435a39198329137e44d957468
-  ./djinn package
+  git -C ../exec-nilf checkout --detach 05af9de5454bce0c9bdc35593bf94a52695aadde
+  git -C ../exec-nilf submodule update --init --recursive
+  .execute/djinn.an package --project ../exec-nilf
 )
 ```
 
@@ -84,8 +83,10 @@ NIL_SDK="$(python3 -I tools/nil_paths.py)" &&
 At this revision the package is `.execute/djinn-void/packages/nilf-v1.0.0`
 inside the framework checkout. It contains the executables, `nilstd` and
 `hive.zip`. The last command checks all five graphs without rewriting them.
-If Djinn reports a component mismatch, preserve local edits and follow
-the [framework recovery steps](https://github.com/exec-software/exec-nilf/blob/fdc2b47dca18a5f435a39198329137e44d957468/docs/djinn.md#resolve-a-mismatch).
+If a component is missing or at a different revision, check
+`git -C ../exec-nilf submodule status --recursive`. Preserve any local edits
+before repeating the submodule update. Rerun the package command after
+changing revisions. Keep the generated `.execute/djinn-void/` out of Git.
 
 ## Render a frame
 
@@ -212,9 +213,9 @@ even on a machine without GTK or the NIL compiler.
 ## Verify the renderer
 
 ```sh
-python3 tools/test_nil_paths.py
-python3 tools/sculpt.py --check
-python3 tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
+python3 -I tools/test_nil_paths.py
+python3 -I tools/sculpt.py --check
+python3 -I tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
 python3 tools/verify_live.py --state --djinn --native

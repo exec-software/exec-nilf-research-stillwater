@@ -14,10 +14,12 @@ inspection of the PostgreSQL test fixture.
 
 ## Decision
 
-Use [NIL fdc2b47](https://github.com/exec-software/exec-nilf/tree/fdc2b47dca18a5f435a39198329137e44d957468)
-and run `./djinn package` at the framework root. Its launcher verifies the
-21 pinned source units and obtains its own pinned build kit. This revision
-fixes the fixture, so the normal inspection can run with all checks enabled.
+Use [NIL 05af9de](https://github.com/exec-software/exec-nilf/tree/05af9de5454bce0c9bdc35593bf94a52695aadde).
+Initialize its 21 pinned submodules, then run
+`.execute/djinn.an package --project ../exec-nilf` from Stillwater. This
+revision fixes the fixture and updates the linker, debugger and agent
+include paths. Using Stillwater's own driver keeps the framework and
+application builds on one version of Djinn.
 
 Copy the Linux bundle at `.execute/djinn.an` and the matching source and
 providers under `.execute/djinn/` together from
@@ -37,7 +39,7 @@ The mobile kit still supplies the target libraries and notices.
 The application carries a copy of the driver and its providers. Refresh
 them together when changing starter revisions. Package staging costs disk
 space and the first run requires network access. A version can span several
-framework commits, so rerun `./djinn package` after changing the framework
+framework commits, so rerun the package command after changing the framework
 revision even if the directory name stays the same.
 
 ## Verification
@@ -47,6 +49,7 @@ a fresh clone. Run `python3 -B -m unittest tools.test_nil_paths` to cover
 version selection, incomplete packages and explicit overrides. Run
 `python3 -I tools/sculpt.py --check` and `.execute/djinn.an ci`. Use the
 [renderer checks](../../readme.md#verify-the-renderer) to compare the
-bundled output with the saved images and run `python3 -I tools/verify_live.py
---djinn --native` to exercise linked calls, live edits and recovery.
+bundled output with the saved images. Run
+`python3 -I tools/verify_live.py --djinn --native` to exercise linked calls,
+live edits and recovery.
 Verify the [Android build](../../mobile/readme.md#build-a-test-apk) separately.

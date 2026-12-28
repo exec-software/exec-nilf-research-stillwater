@@ -28,7 +28,8 @@ def _require_package(folder):
     if missing:
         raise SystemExit(
             f"Incomplete NIL package at {folder} (missing {', '.join(missing)}). "
-            "Run ./djinn package in the framework checkout or set NIL_SDK to a complete SDK."
+            "From Stillwater, run .execute/djinn.an package --project <framework-checkout> "
+            "or set NIL_SDK to a complete SDK."
         )
     return folder.resolve()
 
@@ -54,8 +55,11 @@ def sdk_root(path=None):
     for installed in (output / "sdk", root / "sdk"):
         if (installed / "hive.zip").is_file():
             return _require_package(installed)
-    if (root / "djinn").is_file() and (root / "nilf.units.json").is_file():
-        raise SystemExit(f"Run ./djinn package in {root} to build the NIL host tools.")
+    if (root / "nilf.units.json").is_file() and (root / "djinn.nilf.nildata").is_file():
+        raise SystemExit(
+            f"No staged NIL host package in {root}. Initialize its pinned submodules, then "
+            "run .execute/djinn.an package --project <framework-checkout> from Stillwater."
+        )
     return root
 
 
