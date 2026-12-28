@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/6134d9b069b8b28714cf655f0139b182fe4824a7)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/9348b41e96dc330bb97cf83a9477369b094004c0)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -22,6 +22,14 @@ uses `trace_origins` to associate graph operations with helpers. Follow a
 node with `--origins MAP` or find IDs with `OriginMap.find`. Compare
 `vm.profile(group="origin")` with `vm.profile(group="helper")` when an
 edit moves lines. A map describes the builder at the time it ran.
+
+`NodeCosts` collects actual work by node over one generation. Feed it
+the receipt after each measured rerun and call `costs.at(hotspot)` on
+the matching line report. The [motion driver](../tools/profile_motion.py)
+keeps only the active revision's node totals. Use
+`@fn(share_literals=True)` to reuse visible integer and Boolean operands.
+When one number needs a separate edit, give it its own ID with
+`current()(value)`, as the water loop does for its 340 flecks.
 
 Hivemind is a binary source frontend for NIL. A module is a stream of
 declarations in a `.hvb` file. A function can contain a graph of numbered

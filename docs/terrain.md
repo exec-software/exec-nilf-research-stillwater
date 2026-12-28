@@ -225,8 +225,8 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 570,300 to 380,648 VM instructions. The largest
-change was in `stroke`. Neither set of warm ticks allocated any logical
+the average fell from 469,679 to 311,086 VM instructions. The largest
+change was in `motion`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
 Omit `--flecks` to measure the original scene alone. Pass any value from
@@ -247,14 +247,21 @@ the checked-in graphs byte for byte. Choose a fresh map directory.
 work="$(mktemp -d)"
 cp code/terrain/landscape.hvb "$work/before.hvb"
 python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
-PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 69 --origins "$work/maps/landscape.hvb.origins.json"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 271 --origins "$work/maps/landscape.hvb.origins.json"
 ```
 
 On this revision, the top line is the span writer inside `flush`.
-Its 77,292 instructions per tick include several graph operations.
-Pick an ID from `example_ids` to see the inputs, users and generator call
-chain. The IDs illustrate the line's expansion. The cost belongs to
-the entire line. Add `--slice up` to see the producers of that value.
+It costs 62,406 VM instructions per tick and expands to 215 operations.
+The first three IDs are 54, 55 and 56. The largest measured costs
+belong to three selections at IDs 271, 275 and 278. The command above
+follows the first of those back to the flush at the clipped edge.
+Add `--slice up` to see the producers of that value.
+
+Each hotspot's `nodes` list ranks up to three contributing operations.
+Their `total` values plus `remainder` equal the line total. `example_ids`
+lists those same IDs in cost order. The metric is the one selected by
+`--sort`. For instance, `--sort calls` includes only operations that
+actually dispatched a call during the measured ticks.
 
 After changing `motion` or `stroke` and regenerating the graphs, compare
 against the saved pair in the same shell.
@@ -271,13 +278,14 @@ Map files contain relative paths and helper names. Regenerate them after
 any Python change, even one that leaves graph bytes unchanged. An in-memory
 `--flecks` edit has no corresponding builder map.
 
-To reproduce the [shared sampling change](adr/0015-generator-origins.md)
-without an old map, use the previous graph and compare function costs.
+To reproduce the [literal and scan changes](adr/0016-measured-nodes.md)
+without an old map, compare function costs against the previous graph.
 
 ```sh
-git show 7846a25f784ea403bc3f3cb9dc1db3ee0a07d1fd:code/terrain/landscape.hvb > "$work/prior.hvb"
+git show 3e2c9ad18a8fa05c17d8b3b4f4e432f3e1ac0d28:code/terrain/landscape.hvb > "$work/prior.hvb"
 python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
+python3 -I tools/test_stroke.py
 ```
 
 ### Compare two motion graphs

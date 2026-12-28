@@ -618,37 +618,54 @@ def stage(p: "array<i32>", seed, cam, samples: "array<i32>", land: "array<i32>")
 STROKE = layout("i32", "i32", "i32", "rgb")
 
 
-@fn
+@fn(share_literals=True)
 def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     # Split a run wherever it passes behind the foreground. Four i32s
     # describe a visible span. Propagate overflow without partial commands.
-    branch(any_of(at < 0, lambda: y < 0, lambda: y >= H), lambda: ret(at))
+    # A negative cursor is sticky. Either sign bit makes the OR negative.
+    branch((at | y) < 0, lambda: ret(at))
+    branch(y >= H, lambda: ret(at))
     left = (x < 0).select(0, x)
     end = x + width
     right = (end > W).select(W, end)
     branch(left >= right, lambda: ret(at))
     rows = writer(out, STROKE, start=at)
     row = y * W
-    start = cell(left)
+    first_pixel = row + left
+    end_pixel = row + right
+    start = cell(first_pixel)
 
     # The current run starts just after the last occluder. Flush it at
     # the next occluder or at the clipped edge, without a sentinel pixel.
     def flush(stop):
         first = start.v
-        branch(first < stop, lambda: rows.emit(first, y, stop - first, color))
+        branch(first < stop, lambda: rows.emit(first - row, y, stop - first, color))
 
-    @span(left, right)
-    def scan(col):
-        @when(land[row + col] != 0)
-        def hidden():
-            flush(col)
-            start.v = col + 1
+    cursor = cell(first_pixel)
+    one = current()(1)
 
-    flush(right)
+    @loop
+    def scan():
+        pixel = cursor.v
+        # Check the clipped end after each pixel so even a one-pixel
+        # tail stays in bounds. Carry the cursor only between groups.
+        for _ in range(4):
+            next_pixel = pixel + one
+
+            @when(land[pixel] != 0)
+            def hidden():
+                flush(pixel)
+                start.v = next_pixel
+
+            break_if(next_pixel == end_pixel)
+            pixel = next_pixel
+        cursor.v = pixel
+
+    flush(end_pixel)
     return rows.used
 
 
-@fn(public=True)
+@fn(public=True, share_literals=True)
 def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
     # Tick zero exactly reconstructs the original still. All positions
     # depend on elapsed time, so a dropped frame never causes catch-up work.
@@ -662,7 +679,7 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
         sun = 336 - cam // 5
         seed_offset = seed * 83 + 900000
 
-        @span(0, 340)
+        @span(0, current()(340))
         def fleck(i):
             # All three samples share the seed and fleck index. Only
             # the row changes, and its offset is constant at trace time.

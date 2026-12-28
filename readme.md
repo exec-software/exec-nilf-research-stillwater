@@ -62,16 +62,22 @@ It showed us where three samples of each fleck repeated the same
 calculation. Sharing that work saved another 8.11% of VM instructions
 with all 12,202,229 strokes unchanged.
 
+A single line that writes a visible span expands to 215 graph operations.
+The [node ranking](docs/adr/0016-measured-nodes.md) shows which ones
+used the most VM instructions. Sharing constants and scanning four foreground
+pixels per loop brought the average down to 469,679 VM instructions
+per tick, a further 17.64% reduction. The exported GIF is byte-identical.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/33dc4b9e356f9afe475d88dec00b19aa6e5f1887/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/2016e07854215c8b132d7fba36b398795f64c60d/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/33dc4b9e356f9afe475d88dec00b19aa6e5f1887/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/2016e07854215c8b132d7fba36b398795f64c60d/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -90,7 +96,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 33dc4b9e356f9afe475d88dec00b19aa6e5f1887
+  git -C ../exec-nilf checkout --detach 2016e07854215c8b132d7fba36b398795f64c60d
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -255,6 +261,7 @@ even on a machine without GTK or the NIL compiler.
 python3 -I tools/test_nil_paths.py
 python3 -I tools/sculpt.py --check
 python3 -I tools/test_profile_motion.py
+python3 -I tools/test_stroke.py
 python3 -I tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
@@ -264,6 +271,8 @@ python3 tools/verify_live.py --state --djinn --native
 The first two checks exercise toolchain discovery and compare regenerated
 graphs with the checked-in sources. The profile tests follow two live
 revisions back to their builders and reject stale maps before startup.
+The stroke test compares clipped spans and short buffers against a
+pixel-by-pixel reference with strict VM bounds checks.
 The render check passes guest arguments
 through the bundled interpreter and verifies the reference images.
 The live checks use temporary copies to compare VM and native
