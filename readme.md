@@ -11,6 +11,8 @@ preserving its form data.
 On the [native canvas](mobile/readme.md), press **Play** to follow the
 same sequence as **New scene**. Turn off **Cycle seeds** to linger on a
 favorite lake. The loop above comes from the app’s Hivemind graph.
+You can also [profile a live change to the water](docs/terrain.md#profile-the-animation)
+without changing the artwork on disk.
 
 [Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) ·
 [Edit the landscape](#edit-the-landscape) · [Android](mobile/readme.md) · [Hivemind SDK](research/sdk.md) ·
@@ -44,16 +46,21 @@ that drawing rectangles used 61% of the VM instructions in the default
 scene. Specializing the eleven-pixel rows cut the frame from 117,952,193
 to 103,348,543 instructions and produced the same image byte for byte.
 
+The [motion profiler](docs/terrain.md#profile-the-animation) traced the
+cost of writing checked drawing records to the foreground scan. Flushing
+spans only at obstructions and the clipped edge cut VM instructions by
+13.44% over 120 ticks. All 90 exported frames matched the original.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/e31b950786ccdedd4245b3e7da3cc8d375116ee5/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/c9a8ece2630bb0af76eba5751ee48529fdc423f4/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
-The framework now includes Hivemind, the graph comparison tools and
-short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/e31b950786ccdedd4245b3e7da3cc8d375116ee5/nilf.units.json)
+This revision uses Hivemind's checked record writer, deferred tracing and
+live frame profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/c9a8ece2630bb0af76eba5751ee48529fdc423f4/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -72,7 +79,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach e31b950786ccdedd4245b3e7da3cc8d375116ee5
+  git -C ../exec-nilf checkout --detach c9a8ece2630bb0af76eba5751ee48529fdc423f4
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )

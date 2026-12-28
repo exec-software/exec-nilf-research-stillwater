@@ -206,6 +206,37 @@ The `--rerun` test checks six frames in two code generations. It changes the see
 
 The default live test uses a private source copy. With `--djinn` it runs the project driver against copies of both manifests. Without that flag it runs the SDK watcher directly. Both routes sample the `centerline` graph in Matrix’s inline source on every accepted revision. The value at node 6 moves from 164 to 180 in frame six and persists through frame seven. It checks the linked calls in all six directions between languages and both inline calls. It then edits the Ny summit, Matrix erosion, imported scattering graph, both inline graphs and the sail color one at a time. It also submits invalid Matrix and checks that the watcher keeps the last good frame until the error is repaired. It verifies the VM process ID, the frame and generation counters, and each new image. The optional `--native` comparison compiles an independent reference for each source revision and input combination.
 
+## Profile the animation
+
+Select the [pinned Djinn package](../readme.md#build-the-toolchain).
+The following experiment uses the same Hivemind motion graph that draws
+the birds, boat and water on Android. It runs in a private host VM, so
+you can try it without a window or phone.
+
+```sh
+python3 -I tools/profile_motion.py --frames 120 --counts-only --flecks 200
+```
+
+The driver prepares seed 37 at camera zero once. It keeps the foreground
+mask and stroke storage alive across reload points. It measures runs 2
+through 121, changes the water loop from 340 flecks to 200 in memory,
+then measures the same ticks again. The first run in each generation
+is warmup. Closing the session discards the edit.
+
+Read `previous` for the baseline and `metrics` for the active graph.
+`changes` ranks differences in average work per tick. On this revision
+the average fell from 722,989 to 470,613 VM instructions. The largest
+change was in `stroke`. Neither set of warm ticks allocated any logical
+heap bytes. Fewer flecks change the image, so the app keeps 340.
+
+Omit `--flecks` to measure the original scene alone. Pass any value from
+0 through 339 to try a lighter water layer. Use `--sort calls` or
+`--sort allocated` to change the ranking. Omit `--counts-only` for
+per-instruction timing. Both modes measure elapsed VM time on each tick.
+`--budget-ms` defaults to 1000/24. All 240 profiled VM ticks exceeded that
+budget on the development host. This test excludes native drawing, display
+refresh, and time spent waiting between ticks.
+
 ## Profile the drawing loop
 
 With the pinned SDK selected, save a complete capture for each revision
