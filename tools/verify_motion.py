@@ -24,13 +24,33 @@ def build(sdk, work, name, *options):
     return program
 
 
-def stage_baseline(sdk, work, path):
+def stage_baseline(sdk, work, path, *, flecks=None):
+    """Pin the current scene and optional baseline, editing only their snapshots."""
     sys.path.insert(0, str(hive_path(sdk)))
-    if path.suffix.lower() != ".hvb" or not path.is_file():
+    if path is not None and (path.suffix.lower() != ".hvb" or not path.is_file()):
         raise ValueError("expected a trusted landscape .hvb file")
-    previous = path.read_bytes()
-    current = (ROOT / "code/terrain/landscape.hvb").read_bytes()
-    stage_scenes(work, previous, current)
+
+    def snapshot(source):
+        if flecks is None:
+            return source.read_bytes()
+        from hive import Source
+        # A saved graph can live outside the checkout. Resolve its imports
+        # with the same terrain and SDK as the native comparison.
+        tools = host_bin(sdk)
+        stdlib = sdk / "nilstd" if tools == sdk else sdk / "nilstd/src"
+        graph = Source(source, compiler=tools / "nilcompiler", assembler=tools / "nilassembler",
+                       includes=(stdlib, ROOT / "code/terrain"))
+        try:
+            return bytes(graph.edit_literal("motion", 340, flecks))
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"cannot edit water flecks in {source.name}: {error}") from error
+
+    previous = snapshot(path) if path is not None else None
+    current = snapshot(ROOT / "code/terrain/landscape.hvb")
+    if previous is None:
+        (work / "landscape.hvb").write_bytes(current)
+    else:
+        stage_scenes(work, previous, current)
     return previous, current
 
 
@@ -87,13 +107,16 @@ def main():
     parser.add_argument("--gif", type=Path, help="new GIF path (requires Pillow)")
     parser.add_argument("--baseline", type=Path, metavar="PATH",
                         help="also compile and run a trusted prior landscape.hvb for five full loops")
+    parser.add_argument("--flecks", type=int, help="set 0 to 339 water flecks in both temporary scenes")
     args = parser.parse_args()
+    if args.flecks is not None and not 0 <= args.flecks < 340:
+        parser.error("--flecks must be between 0 and 339")
     sdk = sdk_root()
     try:
         with tempfile.TemporaryDirectory(prefix="stillwater-motion-") as folder:
             work = Path(folder)
-            if args.baseline:
-                stage_baseline(sdk, work, args.baseline)
+            if args.baseline or args.flecks is not None:
+                stage_baseline(sdk, work, args.baseline, flecks=args.flecks)
             program = build(sdk, work, "motion_check")
             subprocess.run([program, *(["--frames"] if args.gif else [])],
                            check=True, cwd=work, timeout=120)

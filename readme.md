@@ -83,16 +83,23 @@ used fewer instructions, averaging 338,918. In paired Linux benchmarks
 the median time spent generating strokes fell 10.1% in the interpreter
 and 45.7% in native code. Both versions drew the same 12,202,229 strokes.
 
+[Separating increases from savings](docs/adr/0019-water-paths.md) exposed
+something the average hid. The mask scan did more work on 53 ticks and
+less on 65. Across the whole scene, separate drawing paths for points,
+sunlight and open water helped all 120 ticks. The new graph averages
+307,184 VM instructions, down 9.36%. Paired motion time fell 8.76% in
+the interpreter and 15.22% in native code on the same Linux host.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/db879653d46f5bf6a0872f07b73df6b028e7962e/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/4eac3d105db2d151d6197e689e1fafd97d4cffa5/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/db879653d46f5bf6a0872f07b73df6b028e7962e/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/4eac3d105db2d151d6197e689e1fafd97d4cffa5/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -111,7 +118,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach db879653d46f5bf6a0872f07b73df6b028e7962e
+  git -C ../exec-nilf checkout --detach 4eac3d105db2d151d6197e689e1fafd97d4cffa5
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -278,6 +285,7 @@ python3 -I tools/sculpt.py --check
 python3 -I tools/test_profile_motion.py
 python3 -I tools/test_stroke.py
 python3 -I tools/test_motion_colors.py
+python3 -I tools/test_motion_edits.py
 python3 -I tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
@@ -287,10 +295,12 @@ python3 tools/verify_live.py --state --djinn --native
 The first two checks exercise toolchain discovery and compare regenerated
 graphs with the checked-in sources. The profile tests follow two live
 revisions back to their builders and reject stale maps before startup.
-The stroke test compares 103 cases against a pixel-by-pixel reference
+The stroke test compares 112 cases against a pixel-by-pixel reference
 with strict VM bounds checks, including every four-pixel mask pattern.
 The color test checks every gradient step against the general blend
 function and a separate integer reference.
+The edit test changes the fleck count in temporary graphs and removes
+the foreground to check the last sunlit and first open-water strokes.
 The render check passes guest arguments
 through the bundled interpreter and verifies the reference images.
 The live checks use temporary copies to compare VM and native

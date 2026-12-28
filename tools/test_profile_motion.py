@@ -124,6 +124,20 @@ class MotionOrigins(unittest.TestCase):
         self.assertEqual(helpers["previous_scatter"]["after"], 0)
         self.assertEqual(helpers["scatter_value"]["before"], 0)
         self.assertGreater(helpers["scatter_value"]["after"], 0)
+        for key in ("groups", "helpers"):
+            movement = paired[key]
+            for side in ("added", "saved"):
+                ranked = movement[side]
+                self.assertEqual(ranked["total"], ranked["remainder"] +
+                                 sum(row["total"] for row in ranked["hotspots"]))
+            other = movement["unattributed"]
+            net = (movement["added"]["total"] + other["added"]
+                   - movement["saved"]["total"] - other["saved"])
+            self.assertEqual(net, paired["metrics"]["instructions"]["mean"])
+        for side, name in (("added", "scatter_value"), ("saved", "previous_scatter")):
+            moved = next(row for row in paired["helpers"][side]["hotspots"] if row["helper"] == name)
+            self.assertEqual((moved["runs"], moved["max_run"]), (1, 2))
+            self.assertEqual(moved["total"], abs(helpers[name]["delta"]))
 
         names = {LANDSCAPE, "contours.hvb", "fold.hvb", "trail.hvb"}
         self.assertEqual({p.name for p in self.output.iterdir()},

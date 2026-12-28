@@ -37,6 +37,10 @@ CASES = [Case(W - n, H - 1, n, 16) for n in range(13)] + [
     Case(0, 0, 8, 8, -7), Case(0, 0, 8, 8, 1), Case(2, 0, 2, 8, 1),
     Case(2, 0, 2, 8, 12), Case(2, 0, 2, 8, 8), Case(0, 0, 1, 8, 8),
     Case(-4, 0, 4, 8, 1), Case(W, 0, 4, 8, 1),
+    # A point can miss either edge, be hidden, or land on the last pixel.
+    Case(-1, 0, 1, 4), Case(W, 0, 1, 4), Case(W - 1, H - 1, 1, 4),
+    Case(2, 0, 1, 0), Case(2, 0, 1, 8, 1), Case(2, 0, 1, 8, 4, -1),
+    Case(0, 0, 1, 3), Case(0, 0, 1, 8, 4, -1), Case(0, 0, 1, 8, 4, 0xFFFFFF),
 ]
 for color in (-1, 0, 0xFFFFFF, 0x1000000):
     CASES.extend((Case(0, 0, 8, 16, 4, color), Case(2, 0, 2, 8, 4, color)))

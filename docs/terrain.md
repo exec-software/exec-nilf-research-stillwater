@@ -225,8 +225,8 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 338,918 to 228,595 VM instructions. The largest
-change was in `motion`. Neither set of warm ticks allocated any logical
+the average fell from 307,184 to 210,138 VM instructions. The largest
+change was in `stroke`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
 For a comparison the driver also asks Hivemind for `paired=True`.
@@ -236,6 +236,14 @@ The percentiles describe the signed differences between matching ticks.
 `paired.budget` counts recovered and newly missed deadlines as well as
 ticks that stayed on the same side of the budget. VM timing includes
 profiling overhead and varies with host load.
+
+Read `paired.groups.added` and `paired.groups.saved` to see how the
+work moved. Each direction ranks groups by total magnitude over the
+matched runs. `runs` counts affected ticks and `max_run` identifies the
+first occurrence of the largest change. A group can appear in both
+rankings. For each direction the listed totals plus `remainder` give
+`total`. Include the corresponding entry in `paired.groups.unattributed`
+when reconciling the two totals with the frame delta.
 
 Omit `--flecks` to measure the original scene alone. Pass any value from
 0 through 339 to try a lighter water layer. Use `--sort calls` or
@@ -255,15 +263,15 @@ the checked-in graphs byte for byte. Choose a fresh map directory.
 work="$(mktemp -d)"
 cp code/terrain/landscape.hvb "$work/before.hvb"
 python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
-PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 259 --origins "$work/maps/landscape.hvb.origins.json"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 219 --origins "$work/maps/landscape.hvb.origins.json"
 ```
 
 On this revision, the top line is the span writer inside `flush`.
-It costs 46,661 VM instructions per tick. The top three individual IDs
-are 259, 260 and 263. The command above follows the first subtraction
-back to the flush at the clipped edge. But the most expensive operation
-across the entire line is `break_if`. Its 40 contributing IDs together
-cost 6,870 instructions per tick.
+It costs 32,235 VM instructions per tick. The top three individual IDs
+are 219, 220 and 223. The command above follows the first subtraction
+back to the flush at the clipped edge. The most expensive operation
+across the entire line is `break_if`. Its 24 contributing IDs together
+cost 4,835 instructions per tick.
 Add `--slice up` to see the producers of that value.
 
 Each hotspot's `nodes` list ranks up to three contributing operations.
@@ -287,6 +295,9 @@ python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin \
 
 `changes` includes lines that moved. `helper_changes` combines lines
 within each helper, file and graph function, including same-named lambdas.
+For `--by-origin` comparisons, `paired.groups` tracks the lines and
+`paired.helpers` combines the lines of each helper before comparing runs.
+Use the helper view when an edit moves an otherwise unchanged line.
 The other terrain modules use the current checkout in both generations.
 Map files contain relative paths and helper names. Regenerate them after
 any Python change, even one that leaves graph bytes unchanged. An in-memory
@@ -294,18 +305,27 @@ any Python change, even one that leaves graph bytes unchanged. An in-memory
 
 ### Measure the water loop
 
-To reproduce the [writer comparison](adr/0018-checked-writer.md) without
+To reproduce the [water and mask comparison](adr/0019-water-paths.md) without
 an old map, compare function costs against the previous graph.
 Use a trusted baseline. The following commands execute both versions.
 
 ```sh
 work=$(mktemp -d)
-git show f4afb3858a1fb2dfba257ee71e769171f2373859:code/terrain/landscape.hvb > "$work/prior.hvb"
+git show 07ea29aa2e93efad9cc2e0a7da460ccef86edd0f:code/terrain/landscape.hvb > "$work/prior.hvb"
 python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
+python3 -I tools/verify_motion.py --baseline "$work/prior.hvb" --flecks 136
+python3 -I tools/test_motion_edits.py
 python3 -I tools/test_motion_colors.py
 python3 -I tools/test_stroke.py
 ```
+
+The verifier applies `--flecks` to both temporary graphs. Counts from
+0 to 339 are valid. Omit the option for the original 340. Without a
+baseline, the same option checks the current graph and can be combined
+with `--gif`. No source files change. The first 135 flecks are sunlit.
+Some landscapes hide the first open-water fleck, so the edit test also
+checks the transition with an unobstructed mask.
 
 Use `--vm` for the strict interpreter without profiling. The native
 commands require Linux and a C compiler. Keep the commands on the same
