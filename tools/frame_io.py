@@ -4,6 +4,7 @@
 import os
 import stat
 import struct
+from dataclasses import dataclass
 from pathlib import Path
 
 WIDTH, HEIGHT = 512, 288
@@ -31,3 +32,48 @@ def read_frame(path, scale=None):
         if meta.st_size != 18 + size or len(pixels := stream.read(size + 1)) != size:
             raise ValueError(f"{path.name} has an incorrect pixel count")
         return header + pixels
+
+
+def _grid(frame):
+    """One BGR sample per logical pixel of a validated Stillwater frame."""
+    scale = int.from_bytes(frame[12:14], "little") // WIDTH
+    if scale == 1:
+        return frame[18:]
+    row = WIDTH * scale * 3
+    grid = bytearray(WIDTH * HEIGHT * 3)
+    for y in range(HEIGHT):
+        start = 18 + y * row * scale
+        dest = y * WIDTH * 3
+        for channel in range(3):
+            grid[dest + channel:dest + WIDTH * 3:3] = frame[start + channel:start + row:scale * 3]
+    return bytes(grid)
+
+
+@dataclass(frozen=True)
+class FrameDelta:
+    changed: int
+    bounds: tuple[int, int, int, int] | None
+    highlight: bytes | None
+
+
+def compare_frames(reference, current, *, highlight=False):
+    """Compare logical pixels. Bounds are left, top, exclusive right and bottom."""
+    before, after = _grid(reference), _grid(current)
+    # Optionally render a dark silhouette with the changed samples in amber.
+    mask = bytearray() if highlight else None
+    count = 0
+    left, top, right, bottom = WIDTH, HEIGHT, 0, 0
+    for i in range(0, len(after), 3):
+        if before[i:i + 3] == after[i:i + 3]:
+            if highlight:
+                shade = sum(after[i:i + 3]) // 15
+                mask.extend((shade + 29, shade + 16, shade + 10))
+            continue
+        if highlight:
+            mask.extend(b"\x78\xbc\xff")
+        y, x = divmod(i // 3, WIDTH)
+        count += 1
+        left, top = min(x, left), min(y, top)
+        right, bottom = max(x + 1, right), max(y + 1, bottom)
+    bounds = (left, top, right, bottom) if count else None
+    return FrameDelta(count, bounds, bytes(mask) if highlight else None)

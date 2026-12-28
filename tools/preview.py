@@ -9,7 +9,7 @@ import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from frame_io import read_frame
+from frame_io import HEIGHT, WIDTH, compare_frames, read_frame
 from nil_paths import ROOT, hive_path, sdk_root
 
 SDK = sdk_root()
@@ -34,7 +34,7 @@ def launch(project, frame, seed, camera, scale, *, djinn=None):
     )
 
 
-def observations(session, frame, scale, timeout=0, *, display=None):
+def observations(session, frame, scale, timeout=0, *, display=None, reference=None):
     """Deliver a frame only once the renderer has reached its next boundary."""
     event = session.read(timeout)
     if event is None:
@@ -50,16 +50,22 @@ def observations(session, frame, scale, timeout=0, *, display=None):
     if display is not None:
         display.frame(frame, data=data)
         return
-    yield {"event": "frame", "generation": session.generation, "run": event.get("run", 1),
-           "pid": session.pid,
-           "path": str(frame), "sha256": hashlib.sha256(data).hexdigest(),
-           "bytes": len(data), "elapsed_ms": event.get("elapsed_ms")}
+    result = {"event": "frame", "generation": session.generation, "run": event.get("run", 1),
+              "pid": session.pid,
+              "path": str(frame), "sha256": hashlib.sha256(data).hexdigest(),
+              "bytes": len(data), "elapsed_ms": event.get("elapsed_ms")}
+    if reference is not None:
+        delta = compare_frames(reference, data)
+        result["comparison"] = {"reference_sha256": hashlib.sha256(reference).hexdigest(),
+                                "changed_pixels": delta.changed, "total_pixels": WIDTH * HEIGHT,
+                                "bounds": delta.bounds}
+    yield result
 
 
-def headless(session, frame, scale, limit):
+def headless(session, frame, scale, limit, reference=None):
     seen = 0
     while not session.done:
-        for event in observations(session, frame, scale, 0.25):
+        for event in observations(session, frame, scale, 0.25, reference=reference):
             print(json.dumps(event, separators=(",", ":")), flush=True)
             if event["event"] == "frame":
                 seen += 1
@@ -114,12 +120,18 @@ def main(argv=None):
     parser.add_argument("--scale", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--headless", action="store_true", help="emit JSON lines without Tk")
     parser.add_argument("--frames", type=int, help="stop after N completed frames in headless mode")
+    parser.add_argument("--compare", type=Path, metavar="FRAME.tga",
+                        help="pin a Stillwater frame before starting the VM")
     args = parser.parse_args(argv)
     if not (0 <= args.seed <= 9999 and -128 <= args.camera <= 128):
         parser.error("seed must be 0..9999 and camera must be -128..128")
     if args.frames is not None and (not args.headless or args.frames < 1):
         parser.error("--frames requires --headless and a positive count")
     frame = ROOT / "artifacts/live.tga"
+    try:
+        reference = read_frame(args.compare) if args.compare is not None else None
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     root = None
     if not args.headless:
         try:
@@ -130,13 +142,15 @@ def main(argv=None):
         try:
             root = tk.Tk()
             view = Preview(root, seed=args.seed, camera=args.camera)
+            if reference is not None:
+                view.pin(reference, args.compare.name)
         except tk.TclError as exc:
             parser.error(f"Cannot open display. Use --headless. {exc}")
     try:
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         with launch(ROOT, frame, args.seed, args.camera, args.scale) as session:
             if args.headless:
-                return headless(session, frame, args.scale, args.frames)
+                return headless(session, frame, args.scale, args.frames, reference)
             return desktop(root, session, frame, args.scale, view)
     except KeyboardInterrupt:
         return 0

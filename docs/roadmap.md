@@ -10,8 +10,10 @@ Updated December 28, 2026.
 | Mixed-language terrain | Linked NIL includes calls in all six directions between Hivemind, Ny and Matrix. Ny includes a wave phase from `fold.hvb` and Matrix includes a centerline from `trail.hvb`. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
+| Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |
+| Hivemind SDK feedback | [ADR 0011](adr/0011-profiled-spans.md) records how exact literal edits and grouping profiles by function helped verify an eleven-pixel drawing loop. VM instructions fell by 12.38% at the default view. |
 | Named state | The `--state` check adds a Ny setting beside the Hivemind frame counter. It verifies that a new default preserves the running value, a type change is rejected and a repaired edit renders in the same VM. |
-| Shared authoring API | `tools/sculpt.py` uses the shared framework modules. The SDK traces 20 functions using `@fn` and four tests using `@test`. The assembler reports 24 graph bodies and 17 assertions. Graph arrays and coordinate tuples drive the lookout and flock, and a byte array holds the TGA header. |
+| Shared authoring API | `tools/sculpt.py` uses the shared framework modules. The SDK traces 20 functions using `@fn` and four tests using `@test`. The assembler reports 24 graph bodies and 20 assertions. Graph arrays and coordinate tuples drive the lookout and flock, and a byte array holds the TGA header. |
 | Execute starter kit | Setup verified the managed folders. The installed Djinn passed inspection, checking, test, build and run with the root manifest. |
 | Terrain and drawing | The renderer samples a staggered height grid and draws lit column faces, trees, a lookout and water reflections. Seed and horizontal camera controls change the resulting pixels. |
 | Short-circuit conditions | On the default warm frame, the [terrain guards](adr/0007-short-circuit-terrain.md) reduced Matrix path-distance calls from 17,799 to 3,124. The image and logical allocation total stayed the same. |
@@ -21,6 +23,6 @@ Updated December 28, 2026.
 ## Next experiments
 
 1. Add a second camera angle and test occlusion where the path meets the water. The current camera pans across a fixed isometric projection.
-2. Measure framebuffer allocation and draw time separately before choosing an optimization for larger scenes.
+2. Measure framebuffer allocation and draw time separately across larger scenes. The current function comparison measures instruction counts at the default view.
 
 For the inherited build tool's history, see [the original Djinn roadmap](https://github.com/exec-software/exec/blob/8269b4dd81143b5ae93544a9e5cd831b3ea39148/docs/roadmap.md).

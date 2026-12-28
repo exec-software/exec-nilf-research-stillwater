@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from frame_io import compare_frames
 from nil_paths import ROOT, hive_path, host_bin, sdk_root
 from verify_render import FRAMES, read_frame
 
@@ -65,14 +66,7 @@ def text_edit(path, old, new):
 def graph_edit(path, function, old, new):
     source = Source(path, compiler=BIN / "nilcompiler", assembler=BIN / "nilassembler",
                     includes=(path.parent, STDLIB))
-    matches = [
-        record["id"]
-        for record in source.nodes(function)
-        if record["name"] == "g_int" and source.node(function, record["id"])["value"] == old
-    ]
-    if len(matches) != 1:
-        raise AssertionError(f"Expected one matching literal in {function}, got {matches}")
-    return source.edit(function, {matches[0]: new})
+    return source.edit_literal(function, old, new)
 
 
 def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
@@ -97,6 +91,7 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
         route = {"entry": entry, "cwd": root, "includes": (STDLIB, scene)}
     seen = []
     frame_log = []
+    previous = None
 
     def native_frame(inputs):
         app, reference = root / "native", root / "native.tga"
@@ -114,6 +109,7 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
         generation, label, candidate=None, *, run=1, inputs=(37, 0, 1), args=None,
         retained=False, reference=None,
     ):
+        nonlocal previous
         if args is not None:
             event = session.rerun(args=args, timeout=timeout)
         elif candidate is not None:
@@ -153,11 +149,16 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
                     raise AssertionError("The changed initializer did not affect a fresh native render")
             elif reference != data:
                 raise AssertionError(f"Frame {generation}.{run} differs from a fresh native build")
+        detail = ""
+        if previous is not None:
+            delta = compare_frames(previous, data)
+            detail = f"{delta.changed} changed pixels, bounds {delta.bounds}, "
+        previous = data
         seen.append(digest)
         frame_log.append((str(len(seen)), str(generation), str(run)))
         print(
             f"Frame {len(seen)}, generation {generation}, run {run}, VM {session.pid}, "
-            f"{label}, {event['elapsed_ms']} ms, SHA-256 {digest}",
+            f"{label}, {event['elapsed_ms']} ms, {detail}SHA-256 {digest}",
             flush=True,
         )
         return reference
@@ -392,6 +393,8 @@ def main():
     if args.calls:
         verify_calls(args.calls)
         return
+    if not args.state and not hasattr(Source, "edit_literal"):
+        parser.error("The live check needs Source.edit_literal. Rebuild the README's pinned Djinn package.")
     with tempfile.TemporaryDirectory(prefix="stillwater live ") as directory:
         verify_live(Path(directory), args.native, args.timeout, args.djinn, args.rerun, args.state)
 

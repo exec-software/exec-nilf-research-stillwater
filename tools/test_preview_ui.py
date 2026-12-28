@@ -11,9 +11,11 @@ import unittest
 from pathlib import Path
 
 if __package__:
+    from .frame_io import compare_frames
     from .preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from frame_io import compare_frames
     from preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 
 
@@ -49,6 +51,22 @@ ISSUE = {
 
 
 class DecoderTests(unittest.TestCase):
+    def test_pixel_deltas_use_logical_samples_and_half_open_bounds(self):
+        original = tga()
+        for scale in (1, 2, 3):
+            delta = compare_frames(original, tga(scale))
+            self.assertEqual((delta.changed, delta.bounds, delta.highlight), (0, None, None))
+        edit = bytearray(original)
+        edit[18 + (WIDTH * 3 + 19) * 3] ^= 1
+        delta = compare_frames(tga(3), edit, highlight=True)
+        self.assertEqual((delta.changed, delta.bounds), (1, (19, 3, 20, 4)))
+        self.assertEqual(len(delta.highlight), WIDTH * HEIGHT * 3)
+        self.assertEqual(delta.highlight.count(b"\x78\xbc\xff"), 1)
+        edit[18] ^= 1
+        edit[-1] ^= 1
+        delta = compare_frames(edit, tga(2))
+        self.assertEqual((delta.changed, delta.bounds), (3, (0, 0, WIDTH, HEIGHT)))
+
     def test_all_output_sizes_and_pixel_order(self):
         with tempfile.TemporaryDirectory() as folder:
             frame = Path(folder) / "test frame.tga"
@@ -148,8 +166,15 @@ class SessionTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "requires a test display")
 class PreviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Keep one Tcl interpreter for key focus and window events across cases.
+        cls.app = tk.Tk()
+        cls.app.withdraw()
+        cls.addClassCleanup(cls.app.destroy)
+
     def setUp(self):
-        self.root = tk.Tk()
+        self.root = tk.Toplevel(self.app)
         self.addCleanup(self.root.destroy)
         self.view = Preview(self.root)
         self.tmp = tempfile.TemporaryDirectory()
@@ -167,6 +192,68 @@ class PreviewTests(unittest.TestCase):
             for item in canvas.find_withtag("ui")
             if canvas.type(item) == "text"
         )
+
+    def test_pinned_image_is_a_snapshot_across_edits_and_resizes(self):
+        self.resize(2)
+        view = self.view
+        view.pin_button.invoke()
+        self.assertIsNone(view.delta)
+        view.event({"event": "ready", "generation": 1, "run": 1})
+        view.event({"event": "waiting"})
+        self.path.write_bytes(tga(3))
+        view.frame(self.path)
+        view.pin_button.invoke()
+        self.assertEqual(view.delta.changed, 0)
+        view.event({"event": "applied", "generation": 2, "run": 1})
+        self.assertIn("0 pixels changed", self.text())
+        updated = bytearray(tga())
+        updated[18:21] = b"\x03\x02\x01"
+        self.path.write_bytes(updated)
+        view.event({"event": "waiting"})
+        view.frame(self.path)
+        self.assertEqual(view.delta.bounds, (0, 0, 1, 1))
+        self.assertEqual(view.image.get(0, 0), (1, 2, 3))
+        self.assertEqual(view._overlay.get(0, 0), (240, 120, 4))
+        self.assertEqual(view._overlay.width(), WIDTH)
+        view.canvas.event_generate("<ButtonPress-1>", x=100, y=HEADER + 20)
+        view.canvas.event_generate("<B1-Motion>", x=171, y=HEADER + 30)
+        view.canvas.event_generate("<ButtonRelease-1>", x=171, y=HEADER + 30)
+        self.assertEqual(view._overlay.width(), 170)
+        self.resize(1)
+        self.assertEqual(view._overlay.width(), 85)
+        view.diff_button.invoke()
+        self.assertEqual(view._overlay.get(0, 0), (255, 188, 120))
+        self.assertNotEqual(view._overlay.get(1, 0), (255, 188, 120))
+        view.event({"event": "rejected", "diagnostics": [ISSUE]})
+        self.assertIn("Edit rejected", self.text())
+        self.assertIn(ISSUE["message"], self.text())
+        self.path.write_bytes(b"bad")
+        with self.assertRaises(ValueError):
+            view.frame(self.path)
+        self.assertEqual(view.delta.changed, 1)
+        view.pin_button.invoke()
+        self.assertIsNone(view.delta)
+        self.assertIsNone(view._reference)
+        self.assertFalse(view.canvas.find_withtag("comparison"))
+        self.assertEqual(view.image.get(0, 0), (1, 2, 3))
+
+    def test_startup_reference_and_keyboard_comparison(self):
+        self.resize(1)
+        view = self.view
+        view.pin(tga(), "original.tga")
+        self.assertIsNone(view.delta)
+        view.frame(self.path, data=tga(2))
+        self.assertEqual(view.delta.changed, 0)
+        self.root.update()
+        self.root.focus_force()
+        self.root.update()
+        self.root.event_generate("<KeyPress-d>")
+        self.assertTrue(view._changes_only)
+        self.root.event_generate("<KeyPress-p>")
+        self.assertIsNone(view.delta)
+        self.assertFalse(view._changes_only)
+        for button in (view.pin_button, view.diff_button, view.render_button):
+            self.assertLessEqual(button.winfo_x() + button.winfo_width(), WIDTH)
 
     def test_state_survives_rerun_and_rejected_edit(self):
         self.resize(2)

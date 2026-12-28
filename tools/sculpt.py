@@ -128,7 +128,8 @@ def box(p: "array<i32>", x, y, w, h, c):
 
             ret()
 
-    for count in (4, 1, 2, 8):
+    # Lake silhouettes draw long columns that are eleven pixels across.
+    for count in (4, 1, 2, 8, 11):
         fixed(count)
 
     @span(first, bottom)
@@ -690,6 +691,11 @@ def check_clipping():
     check(p[0] == 55)
     check(p[1] == 55)
     check(p[2] == 0)
+    strip = array(*([0] * 12), kind="i32")
+    box(strip, -2, 0, 13, 1, 77)
+    check(strip[0] == 77)
+    check(strip[10] == 77)
+    check(strip[11] == 0)
 
 
 @test("Palette interpolation preserves channels and both endpoints")
