@@ -75,10 +75,14 @@ def distance(x):
     return (x < 0).select(-x, x)
 
 
+def scatter_value(value):
+    n = value % 4093
+    return ((n * n * 97 + n * 31) % 104729) % 1000
+
+
 @fn(public=True)
 def scatter(x, y, seed):
-    n = (x * 113 + y * 307 + seed * 83 + 900000) % 4093
-    return ((n * n * 97 + n * 31) % 104729) % 1000
+    return scatter_value(x * 113 + y * 307 + seed * 83 + 900000)
 
 
 # waves.ny includes this declaration directly. Its name belongs to waves.
@@ -656,10 +660,18 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
     @when(tick > 0)
     def shimmer():
         sun = 336 - cam // 5
+        seed_offset = seed * 83 + 900000
 
         @span(0, 340)
         def fleck(i):
-            n = call("contours::scatter", i, 52, seed)
+            # All three samples share the seed and fleck index. Only
+            # the row changes, and its offset is constant at trace time.
+            base = i * 113 + seed_offset
+
+            def sample(row):
+                return scatter_value(base + row * 307)
+
+            n = sample(52)
             t = (tick + n) % 48
             strength = 24 - wave(t, 24)
             size = strength * (4 + n % 12) // 24
@@ -668,9 +680,9 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
             # A zero-width fleck needs neither position nor color.
             @when(size > 0)
             def visible():
-                y = 124 + call("contours::scatter", i, 32, seed) % 163
+                y = 124 + sample(32) % 163
                 half = (y - 121) // 3 + 19
-                position = call("contours::scatter", i, 11, seed)
+                position = sample(11)
                 bright = i < 135
                 x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
                 x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)

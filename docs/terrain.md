@@ -225,7 +225,7 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 620,627 to 410,289 VM instructions. The largest
+the average fell from 570,300 to 380,648 VM instructions. The largest
 change was in `stroke`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
@@ -233,9 +233,52 @@ Omit `--flecks` to measure the original scene alone. Pass any value from
 0 through 339 to try a lighter water layer. Use `--sort calls` or
 `--sort allocated` to change the ranking. Omit `--counts-only` for
 per-instruction timing. Both modes measure elapsed VM time on each tick.
-`--budget-ms` defaults to 1000/24. The full scene still exceeded that
-budget on most instrumented VM ticks on the development host. This test
-excludes native drawing, display refresh and time spent waiting between ticks.
+`--budget-ms` defaults to 1000/24. Misses vary with host load. This
+measurement excludes native drawing, display refresh and time spent
+waiting between ticks.
+
+### Trace a hot line to the generator
+
+Save the current landscape and its maps before editing the generator.
+Only the trusted builder in this checkout runs. Its output must match
+the checked-in graphs byte for byte. Choose a fresh map directory.
+
+```sh
+work="$(mktemp -d)"
+cp code/terrain/landscape.hvb "$work/before.hvb"
+python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 69 --origins "$work/maps/landscape.hvb.origins.json"
+```
+
+On this revision, the top line is the span writer inside `flush`.
+Its 77,292 instructions per tick include several graph operations.
+Pick an ID from `example_ids` to see the inputs, users and generator call
+chain. The IDs illustrate the line's expansion. The cost belongs to
+the entire line. Add `--slice up` to see the producers of that value.
+
+After changing `motion` or `stroke` and regenerating the graphs, compare
+against the saved pair in the same shell.
+
+```sh
+python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin \
+  --baseline "$work/before.hvb" --baseline-origins "$work/maps/landscape.hvb.origins.json"
+```
+
+`changes` includes lines that moved. `helper_changes` combines lines
+within each helper, file and graph function, including same-named lambdas.
+The other terrain modules use the current checkout in both generations.
+Map files contain relative paths and helper names. Regenerate them after
+any Python change, even one that leaves graph bytes unchanged. An in-memory
+`--flecks` edit has no corresponding builder map.
+
+To reproduce the [shared sampling change](adr/0015-generator-origins.md)
+without an old map, use the previous graph and compare function costs.
+
+```sh
+git show 7846a25f784ea403bc3f3cb9dc1db3ee0a07d1fd:code/terrain/landscape.hvb > "$work/prior.hvb"
+python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
+python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
+```
 
 ### Compare two motion graphs
 

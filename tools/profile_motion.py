@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -14,8 +15,8 @@ from nil_paths import ROOT, hive_path, host_bin, sdk_root
 SDK = sdk_root()
 STDLIB = SDK / "nilstd" if host_bin(SDK) == SDK else SDK / "nilstd/src"
 sys.path.insert(0, str(hive_path(SDK)))
-from hive import (LiveBuffer, LiveError, Source, branch, call, fn, link, loop, module,
-                  reload_point, reload_run, ret, unit)
+from hive import (LiveBuffer, LiveError, OriginMap, Source, branch, call, fn, link, loop,
+                  module, reload_point, reload_run, ret, trace_origins, unit)
 
 
 @fn
@@ -41,17 +42,42 @@ def main():
     return 0
 
 
-def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_target=False):
+def generator_maps(terrain, files):
+    # Only execute this checkout's trusted builder, never a baseline's Python.
+    with trace_origins(root=ROOT) as trace:
+        generated = runpy.run_path(str(ROOT / "tools/sculpt.py"))["sources"]
+    maps = {}
+    for name in sorted(generated.keys() & files.keys()):
+        source = Source(terrain / name, assembler=host_bin(SDK) / "nilassembler")
+        if bytes(source) != generated[name] or bytes(source) != files[name]:
+            raise ValueError(f"{name} does not match tools/sculpt.py, regenerate it first")
+        maps[name] = trace.bind(source)
+    return maps
+
+
+def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_target=False,
+            by_origin=False, save_origins=None, baseline_origins=None):
     terrain = ROOT / "code/terrain"
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix")
              and path.name not in ("landscape.hvb", "main.hvb")}
+    files["landscape.hvb"] = (terrain / "landscape.hvb").read_bytes()
+    if by_origin and (by_target or flecks is not None):
+        raise ValueError("generator profiles require an unedited graph and a single grouping")
+    if save_origins is not None and not by_origin:
+        raise ValueError("saving maps requires a generator profile")
+    if (baseline_origins is not None) != (by_origin and baseline is not None):
+        raise ValueError("a generator comparison needs both a baseline graph and its map")
+    current_maps = generator_maps(terrain, files) if by_origin else {}
+    maps = current_maps.copy() if by_origin else None
     if baseline is not None:
         if flecks is not None:
             raise ValueError("choose a baseline or an in-memory fleck edit")
         assembler = host_bin(SDK) / "nilassembler"
         before = Source(baseline, assembler=assembler)
         after = Source(terrain / "landscape.hvb", assembler=assembler)
+        if bytes(after) != files["landscape.hvb"]:
+            raise ValueError("landscape changed during profile setup")
         if not before.same_except(after, "motion", "stroke"):
             raise ValueError("the prepared scene requires matching code outside motion and stroke")
         # Run exactly the two snapshots just checked, even if the files
@@ -59,10 +85,14 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
         files["landscape.hvb"], current = bytes(before), bytes(after)
         if files["landscape.hvb"] == current:
             raise ValueError("baseline is identical to the current landscape")
-    else:
-        files["landscape.hvb"] = (terrain / "landscape.hvb").read_bytes()
+        if by_origin:
+            maps["landscape.hvb"] = (OriginMap.load(baseline_origins, before), maps["landscape.hvb"])
+    if save_origins is not None:
+        save_origins.mkdir(mode=0o700)
+        for name, points in current_maps.items():
+            points.save(save_origins / (name + ".origins.json"))
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
-    with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB],
+    with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], origins=maps,
                     profile="counts" if counts_only else True, stdout=subprocess.DEVNULL) as live:
         live.wait(timeout=360)
         vm = live.vm
@@ -80,10 +110,20 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
                          live.source("landscape.hvb").edit_literal("motion", 340, flecks))
             live.push("landscape.hvb", candidate, timeout=360)
             warm_frames()
-        result = vm.profile(frames=frames, group="target" if by_target else "function",
-                            budget_ms=budget_ms, sort=sort)
+        group = "origin" if by_origin else "target" if by_target else "function"
+        result = vm.profile(frames=frames, group=group, budget_ms=budget_ms, sort=sort)
+        if by_origin:
+            for row in result["hotspots"]:
+                points = current_maps[row["file"]]
+                matches = points.find(row["path"], row["line"], function=row["function"],
+                                      helper=row["helper"], limit=3)
+                row["example_ids"] = [node["id"] for node in matches["nodes"]]
         if comparing and "previous" not in result:
             raise RuntimeError("the edit did not produce consecutive generations")
+        if by_origin and comparing:
+            helpers = vm.profile(frames=frames, group="helper", sort=sort)
+            result["helper_changes"] = helpers["changes"]
+            result["changed_helpers"] = helpers["changed_groups"]
         windows = [result, result["previous"]] if comparing else [result]
         if any(w["frames"] != frames or w["first_run"] != 2 for w in windows):
             raise RuntimeError("requested warm frames did not fit in the live history")
@@ -98,7 +138,11 @@ if __name__ == "__main__":
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--flecks", type=int, help="compare with 0 to 339 water flecks in memory")
     comparison.add_argument("--baseline", type=Path, help="run a trusted older landscape.hvb first")
-    parser.add_argument("--by-target", action="store_true", help="rank calls by caller and target name")
+    grouping = parser.add_mutually_exclusive_group()
+    grouping.add_argument("--by-target", action="store_true", help="rank calls by caller and target name")
+    grouping.add_argument("--by-origin", action="store_true", help="rank work by generator line")
+    parser.add_argument("--save-origins", type=Path, help="write current graph maps to a new directory")
+    parser.add_argument("--baseline-origins", type=Path, help="generator map for the older landscape")
     parser.add_argument("--sort", choices=("instructions", "time", "calls", "allocated", "objects",
                                            "errors", "raises", "rethrows"))
     args = parser.parse_args()
@@ -112,6 +156,12 @@ if __name__ == "__main__":
         parser.error("--sort time requires instruction timing")
     if args.by_target and args.sort not in (None, "calls"):
         parser.error("--by-target ranks calls only")
+    if args.save_origins and not args.by_origin:
+        parser.error("--save-origins requires --by-origin")
+    if args.by_origin and args.flecks is not None:
+        parser.error("a literal edit has no generator map, use --baseline with --baseline-origins")
+    if bool(args.baseline_origins) != (args.by_origin and args.baseline is not None):
+        parser.error("a --by-origin comparison needs both --baseline and --baseline-origins")
     try:
         print(json.dumps(measure(**vars(args)), indent=2))
     except (KeyError, OSError, ValueError, RuntimeError, LiveError, TimeoutError) as exc:

@@ -1,0 +1,157 @@
+# Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
+"""Exercise generator attribution against Stillwater's real builder and SDK."""
+
+import ast
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nil_paths import ROOT, host_bin, sdk_root
+
+
+BUILDER = Path("tools/sculpt.py")
+TERRAIN = ROOT / "code/terrain"
+LANDSCAPE = "landscape.hvb"
+
+
+class MotionOrigins(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.assembler = host_bin(sdk_root()) / "nilassembler"
+        except SystemExit as error:
+            if os.environ.get("NIL_SDK"):
+                raise
+            raise unittest.SkipTest(str(error)) from error
+        if not cls.assembler.is_file():
+            raise unittest.SkipTest("Build the Stillwater SDK before testing motion profiles")
+        import profile_motion
+        cls.profile = profile_motion
+
+        # Make a real second revision without Git history. The renamed helper
+        # lets us distinguish two maps even where both builders use the same IDs.
+        temporary = tempfile.TemporaryDirectory(prefix="motion baseline ")
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        cls.builder = (ROOT / BUILDER).read_text(encoding="utf-8")
+        older = cls.builder.replace("@span(0, 340)", "@span(0, 339)", 1)
+        older = older.replace("scatter_value(", "previous_scatter(")
+        (root / BUILDER).parent.mkdir()
+        (root / BUILDER).write_text(older, encoding="utf-8")
+        with profile_motion.trace_origins(root=root) as trace:
+            sources = runpy.run_path(str(root / BUILDER))["sources"]
+        cls.baseline = root / LANDSCAPE
+        cls.baseline.write_bytes(sources[LANDSCAPE])
+        cls.sidecar = root / "before.json"
+        trace.bind(cls.source(cls.baseline)).save(cls.sidecar)
+        (root / BUILDER).unlink()  # The comparison must work without the old Python.
+
+    @classmethod
+    def source(cls, path):
+        return cls.profile.Source(path, assembler=cls.assembler)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="motion maps ")
+        self.addCleanup(temporary.cleanup)
+        self.work = Path(temporary.name)
+        self.output = self.work / "current"
+
+    def cli(self, *args, status=0):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", ROOT / "tools/profile_motion.py",
+             "--counts-only", "--frames", "1", *args],
+            cwd=self.work, env=dict(os.environ, NIL_SDK=str(self.profile.SDK)),
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, status, result.stderr)
+        if status:
+            self.assertEqual(result.stdout, "")
+            self.assertFalse(self.output.exists())
+        return result
+
+    def test_live_comparison_joins_each_revision_to_its_builder(self):
+        report = json.loads(self.cli(
+            "--by-origin", "--baseline", self.baseline, "--baseline-origins", self.sidecar,
+            "--save-origins", self.output,
+        ).stdout)
+        self.assertEqual((report["group"], report["metric"]), ("origin", "instructions"))
+        for generation, window in enumerate((report["previous"], report), 1):
+            self.assertEqual((window["generation"], window["first_run"], window["last_run"]),
+                             (generation, 2, 2))
+        helpers = {row["helper"]: row for row in report["helper_changes"]
+                   if row["file"] == LANDSCAPE and row["function"] == "motion"}
+        self.assertGreater(helpers["previous_scatter"]["before"], 0)
+        self.assertEqual(helpers["previous_scatter"]["after"], 0)
+        self.assertEqual(helpers["scatter_value"]["before"], 0)
+        self.assertGreater(helpers["scatter_value"]["after"], 0)
+
+        names = {LANDSCAPE, "contours.hvb", "fold.hvb", "trail.hvb"}
+        self.assertEqual({p.name for p in self.output.iterdir()},
+                         {name + ".origins.json" for name in names})
+        maps = {}
+        for name in names:
+            path = self.output / (name + ".origins.json")
+            maps[name] = self.profile.OriginMap.load(path, self.source(TERRAIN / name))
+            if os.name == "posix":
+                self.assertEqual((path.stat().st_mode | self.output.stat().st_mode) & 0o077, 0)
+
+        # Resolve a measured line back to an actual nested call in this checkout.
+        helper = next(node for node in ast.parse(self.builder).body
+                      if isinstance(node, ast.FunctionDef) and node.name == "scatter_value")
+        row = next(row for row in report["hotspots"]
+                   if row["function"] == "motion" and row["helper"] == helper.name)
+        self.assertEqual(row["path"], BUILDER.as_posix())
+        self.assertIn(row["line"], range(helper.lineno, helper.end_lineno + 1))
+        self.assertTrue(1 <= len(row["example_ids"]) <= 3)
+        for key in row["example_ids"]:
+            point = maps[row["file"]].locate("motion", key)
+            self.assertEqual((point["path"], point["line"], point["helper"]),
+                             (row["path"], row["line"], helper.name))
+            self.assertIn("sample", [frame["helper"] for frame in point["via"]])
+
+    def test_invalid_cli_combinations_do_not_create_maps(self):
+        for args in ((), ("--by-origin", "--by-target"), ("--by-origin", "--flecks", "1"),
+                     ("--by-origin", "--baseline", self.baseline),
+                     ("--by-origin", "--baseline-origins", self.sidecar)):
+            with self.subTest(args=args):
+                self.cli("--save-origins", self.output, *args, status=2)
+
+    def test_current_map_cannot_describe_the_baseline(self):
+        current = self.profile.generator_maps(TERRAIN, {LANDSCAPE: (TERRAIN / LANDSCAPE).read_bytes()})
+        wrong = self.work / "wrong.json"
+        current[LANDSCAPE].save(wrong)
+        result = self.cli("--by-origin", "--baseline", self.baseline, "--baseline-origins", wrong,
+                          "--save-origins", self.output, status=1)
+        self.assertIn("does not match this graph snapshot", result.stderr)
+
+    def test_stale_generated_graph_fails_before_output_or_startup(self):
+        (self.work / BUILDER).parent.mkdir()
+        (self.work / BUILDER).write_text(self.builder, encoding="utf-8")
+        terrain = self.work / "code/terrain"
+        terrain.mkdir(parents=True)
+        (terrain / LANDSCAPE).write_bytes(self.baseline.read_bytes())
+        with patch.object(self.profile, "ROOT", self.work), patch.object(self.profile, "LiveBuffer") as vm:
+            with self.assertRaisesRegex(ValueError, "does not match tools/sculpt.py"):
+                self.profile.measure(1, 40, True, None, None, by_origin=True, save_origins=self.output)
+            vm.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_existing_directory_is_never_reused(self):
+        self.output.mkdir()
+        marker = self.output / (LANDSCAPE + ".origins.json")
+        marker.write_bytes(b"keep")
+        with self.assertRaises(FileExistsError):
+            self.profile.measure(1, 40, True, None, None, by_origin=True, save_origins=self.output)
+        self.assertEqual(list(self.output.iterdir()), [marker])
+        self.assertEqual(marker.read_bytes(), b"keep")
+
+
+if __name__ == "__main__":
+    unittest.main()
