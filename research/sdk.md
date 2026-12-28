@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d3c48a9eea098a3b47652c6fdb1dd831d7ac8712)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/282a777bcb6f1f65160e8dc3c0579a07d8d17ce6)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -29,6 +29,15 @@ In an origin comparison the driver also queries `group="helper"` and
 exposes that second ranking in `paired.helpers`. The
 [water experiment](../docs/adr/0019-water-paths.md) shows how the mask
 scan can cost more on some ticks while the full scene costs less on all.
+
+Keep the completed receipt and follow a group's `max_run` back to the
+same tick on each side of a reload. Use
+`receipt(frames=1, end_run=n, paired=True, group="helper")` or
+increase `frames` for context leading up to that tick. The query
+reads the retained summaries without rerunning the app. An evicted
+endpoint fails explicitly. Check the returned frame count for a short
+prefix. The [visible run experiment](../docs/adr/0020-visible-runs.md)
+uses the same API for `--focus-run peak`.
 
 `NodeCosts` collects actual work by node over one generation. Feed it
 the receipt after each measured rerun and call `costs.at(hotspot)` on

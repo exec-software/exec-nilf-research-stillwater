@@ -56,6 +56,19 @@ for pattern in range(16):
         CASES.append(Case(offset, row, 8 + offset, 28, 4))
 
 
+# A run may start and end on either probe. Check all eight-pixel masks
+# between clear neighbors, then remove the neighbors and limit capacity.
+for pattern in range(256):
+    row = 18 + pattern
+    for col in range(8):
+        if pattern & (1 << col):
+            HIDDEN[row * W + col + 1] = (-2147483648, 1, 3, 256)[col % 4]
+    CASES.extend((Case(0, row, 10, 24, 4), Case(1, row, 8, 10)))
+for pattern in (0, 1, 0b10101010, 255):
+    row = 18 + pattern
+    CASES.extend((Case(-1, row, W + 2, 72), Case(0, row, W, 12, 4)))
+
+
 def reference(x, y, width, capacity, at, color):
     out = [-77] * capacity
     if at >= 0 and 0 <= y < H:
