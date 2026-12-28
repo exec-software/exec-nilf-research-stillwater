@@ -36,6 +36,35 @@ emits a JSON digest without a graphical dependency. To exercise the
 decoder and the resize, probe and error states, run
 `python3 -B tools/test_preview_ui.py` in a session with a display.
 
+### Compare two frames
+
+Press **P** to keep the displayed frame, then change the controls or save
+a source edit. Drag the divider to reveal more of either image. Each side
+shows the generation, run, seed and camera of the completed frame. **D**
+switches between the split and a map of changed pixels in amber. A rejected
+edit leaves both frames intact. Press **P** again to release the pin.
+
+To start with an existing reference, use `--compare FILE.tga`. The preview
+reads it once before launching the VM, even if the renderer will overwrite
+that same path. These commands use the first render as the reference.
+
+```sh
+python3 -I tools/preview.py --headless --frames 1
+python3 -I tools/preview.py --headless --frames 1 --seed 615 --camera -42 \
+  --scale 2 --compare artifacts/live.tga
+```
+
+The second `frame` event contains a `comparison` object with the reference
+file's SHA-256, `changed_pixels`, `total_pixels` and `bounds`. A pixel counts
+once if any channel changes. The logical grid is always 512 × 288. The
+comparison samples the top-left pixel of each repeated square at 2× and 3×.
+Bounds are `[left, top, right, bottom]` with the right and bottom edges
+excluded. They are `null` for identical images. The example changes 89,116
+of 147,456 pixels in `[0, 7, 512, 288]`. Without `--compare`, the JSON
+format stays unchanged.
+
+### Watch sources directly
+
 The Djinn command below starts the SDK watcher and forwards `--live` to the renderer. The equivalent SDK command shows the two include paths the application needs. Use one command at a time. The optional `--events` log needs a fresh name for each session.
 
 ```sh
@@ -79,7 +108,7 @@ The program samples a height field on a staggered isometric grid. Each column pr
 
 The reflection pass records one elevation per grid point. The terrain pass reads those heights in the same order, so a column and its reflection share a single height calculation. Each new frame overwrites the visited height slots, including after a live edit. The renderer reuses the same pixel and height buffers and allocates one output buffer per scale on first use. At a fixed scale the large allocations are reused. Switching back to a smaller scale retains the larger buffer.
 
-The renderer clips each rectangle once. For widths of 1, 2, 4 and 8 pixels, the graph writes a full row without a loop over its individual pixels. Other widths use the general loop. Only the exposed bottom tips of the inner column faces need an extra stroke.
+The renderer clips each rectangle once. For widths of 1, 2, 4, 8 and 11 pixels, the graph writes a full row without a loop over its individual pixels. Other widths use the general loop. Only the exposed bottom tips of the inner column faces need an extra stroke.
 
 All of this runs in NIL. The program writes into a shared integer framebuffer, expands the pixels into BGR bytes and uses the standard library's atomic file writer. No texture or pre-rendered backdrop is loaded.
 
@@ -115,7 +144,7 @@ The generator’s `span` helper traces a loop body once. A mutable counter in th
 
 ## Inspect and test
 
-Four unit tests contain 17 graph assertions covering the lookout elevation and stairs, clipped framebuffer writes, color interpolation and the 3× TGA header. The render check runs an already-built artifact in a temporary directory. It compares each unscaled TGA against a saved digest for three seed and camera pairs, checks every doubled pixel, preserves spaces in the reported output path and exercises failure paths.
+Four unit tests contain 20 graph assertions covering the lookout elevation and stairs, clipped framebuffer writes, color interpolation and the 3× TGA header. The render check runs an already-built artifact in a temporary directory. It compares each unscaled TGA against a saved digest for three seed and camera pairs, checks every doubled pixel, preserves spaces in the reported output path and exercises failure paths.
 
 ```sh
 NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
@@ -152,6 +181,27 @@ python3 tools/verify_live.py --state --djinn --native
 The `--rerun` test checks six frames in two code generations. It changes the seed and camera, then edits an inline Hivemind function, doubles the output scale and restores the defaults. It verifies the original output path and compares the application's printed run counter with the SDK. The desktop controls keep the original scale. Programmatic reruns may select scales 1 through 3.
 
 The default live test uses a private source copy. With `--djinn` it runs the project driver against copies of both manifests. Without that flag it runs the SDK watcher directly. Both routes sample the `centerline` graph in Matrix’s inline source on every accepted revision. The value at node 6 moves from 164 to 180 in frame six and persists through frame seven. It checks the linked calls in all six directions between languages and both inline calls. It then edits the Ny summit, Matrix erosion, imported scattering graph, both inline graphs and the sail color one at a time. It also submits invalid Matrix and checks that the watcher keeps the last good frame until the error is repaired. It verifies the VM process ID, the frame and generation counters, and each new image. The optional `--native` comparison compiles an independent reference for each source revision and input combination.
+
+## Profile the drawing loop
+
+With the pinned SDK selected, save a complete capture for each revision
+and rank the work by graph function. Use a fresh output directory for
+each experiment. Run these commands from the Stillwater root.
+
+```sh
+out="$(mktemp -d)"
+git archive d73677957221b162b50fd899d426eb737c8eaaba code/terrain | tar -C "$out" -xf -
+"$NIL_SDK/nilprofile" --counts-only "$out/code/terrain/main.hvb" --by-function \
+  --save "$out/before.json" -- "$out/before.tga" 37 0 1
+"$NIL_SDK/nilprofile" --counts-only code/terrain/main.hvb --by-function \
+  --save "$out/after.json" -- "$out/after.tga" 37 0 1
+cmp "$out/before.tga" "$out/after.tga"
+"$NIL_SDK/nilprofile" --read "$out/after.json" --compare "$out/before.json" --by-function
+```
+
+The `box` function fell from 72,142,428 to 57,538,778 instructions.
+The whole frame saved 14,603,650 instructions. This measures VM work.
+Wall time also depends on the host and other active jobs.
 
 ## Change the scene
 

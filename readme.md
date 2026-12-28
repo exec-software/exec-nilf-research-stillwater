@@ -35,16 +35,21 @@ for its distance from the path. It also skips clearance calculations where
 a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
 records the change and the before-and-after measurements.
 
+The [function profiler](docs/terrain.md#profile-the-drawing-loop) showed
+that drawing rectangles used 61% of the VM instructions in the default
+scene. Specializing the eleven-pixel rows cut the frame from 117,952,193
+to 103,348,543 instructions and produced the same image byte for byte.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/05af9de5454bce0c9bdc35593bf94a52695aadde/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/5331ac5fc7668266ddfebad6b70b559e2e863fe9/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 The framework now includes Hivemind, the graph comparison tools and
-short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/05af9de5454bce0c9bdc35593bf94a52695aadde/nilf.units.json)
+short-circuit conditions. Its [source inventory](https://github.com/exec-software/exec-nilf/blob/5331ac5fc7668266ddfebad6b70b559e2e863fe9/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -63,7 +68,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 05af9de5454bce0c9bdc35593bf94a52695aadde
+  git -C ../exec-nilf checkout --detach 5331ac5fc7668266ddfebad6b70b559e2e863fe9
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -119,7 +124,13 @@ fails, the viewer keeps the last completed frame visible. For a single
 frame and a JSON digest without a display, run
 `python3 -I tools/preview.py --headless --frames 1`.
 
-![Stillwater inspector showing the landscape, the probed operation and a terrain setting](artifacts/inspector.png)
+Click **Pin frame** or press **P**. Change the seed or camera and render
+again. Drag across the image to compare the pinned view on the left with
+the new frame on the right. Press **D** to highlight every changed pixel.
+**Unpin** returns to the live image. You can also
+[compare against a saved frame from the command line](docs/terrain.md#compare-two-frames).
+
+![Stillwater comparing two camera positions and reporting 89,116 changed pixels](artifacts/comparison.png)
 
 To move the path, leave the viewer open. Start Python in a second terminal
 at the project root. If the checkout is elsewhere, export its absolute
@@ -138,7 +149,7 @@ This example changes a tracked source file. Start with an unmodified
 from hive import Source
 
 trail = Source("code/terrain/trail.hvb")
-trail.edit("centerline", {6: 180}).save()
+trail.edit_literal("centerline", 164, 180).save()
 ```
 
 Watch the probe on node 6. The path moves while the camera, seed and
@@ -146,7 +157,7 @@ frame counter stay in the running VM. Restore the original value before
 running the source checks.
 
 ```python
-Source("code/terrain/trail.hvb").edit("centerline", {6: 164}).save()
+Source("code/terrain/trail.hvb").edit_literal("centerline", 180, 164).save()
 ```
 
 ## Generate a scene on Android

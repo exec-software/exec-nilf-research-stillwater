@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d4261fc7f9f37e7ab09f2349162d14fdc96bc6a0)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/648799a375e1097757f320a926b9194eff3acca8)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -216,16 +216,25 @@ from hive import Binary, Call, Rejected, Source
 from hive.debug import probe
 
 src = Source("demo.hvb")
+assert src.literal_ids("polynomial", 7) == (2,)
 coefficient = src.node("polynomial", 2)
 callers = src.users("polynomial", 2)
 snapshot = probe("demo.hvb", "polynomial", 3)
 try:
-    candidate = src.edit("polynomial", {2: 9})
+    candidate = src.edit_literal("polynomial", 7, 9)
 except Rejected as error:
     print(error.diagnostics)
 else:
     candidate.save("variant.hvb")
 ```
+
+For a regenerated scene, try
+`python3 -m hive code/terrain/trail.hvb centerline --find-int 164`.
+The result contains the current IDs in wire order. The Python lookup
+matches encoded types, so true, integer one and real one are distinct.
+A checked literal edit requires exactly one match. Use an explicit
+`src.edit(function, {node_id: value})` if the constant occurs twice.
+When a whole function changes, [compare costs by function](../docs/terrain.md#profile-the-drawing-loop).
 
 `Source` indexes the actual bytes using `nilassembler --hvb-dump`.
 A change set supports scalars, `Binary("+", left_id, right_id)` and
