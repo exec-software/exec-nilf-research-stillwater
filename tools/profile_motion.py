@@ -15,8 +15,8 @@ from nil_paths import ROOT, hive_path, host_bin, sdk_root
 SDK = sdk_root()
 STDLIB = SDK / "nilstd" if host_bin(SDK) == SDK else SDK / "nilstd/src"
 sys.path.insert(0, str(hive_path(SDK)))
-from hive import (LiveBuffer, LiveError, OriginMap, Source, branch, call, fn, link, loop,
-                  module, reload_point, reload_run, ret, trace_origins, unit)
+from hive import (LiveBuffer, LiveError, NodeCosts, OriginMap, Source, branch, call, fn, link,
+                  loop, module, reload_point, reload_run, ret, trace_origins, unit)
 
 
 @fn
@@ -97,27 +97,32 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
         live.wait(timeout=360)
         vm = live.vm
 
-        def warm_frames():
+        def warm_frames(costs=None):
             # Run one includes setup or reload. Equal run numbers select
             # identical animation ticks on either side of the edit.
             for _ in range(frames):
                 vm.rerun()
+                if costs is not None:
+                    costs.record(vm.profile)
 
-        warm_frames()
         comparing = baseline is not None or flecks is not None
         if comparing:
+            warm_frames()
             candidate = (current if baseline is not None else
                          live.source("landscape.hvb").edit_literal("motion", 340, flecks))
             live.push("landscape.hvb", candidate, timeout=360)
-            warm_frames()
+        # Keep only the active revision's measured IDs. A reload can reuse
+        # the old numbers for different operations in the same function.
+        costs = NodeCosts(origins=current_maps, sort=sort) if by_origin else None
+        warm_frames(costs)
         group = "origin" if by_origin else "target" if by_target else "function"
         result = vm.profile(frames=frames, group=group, budget_ms=budget_ms, sort=sort)
         if by_origin:
             for row in result["hotspots"]:
-                points = current_maps[row["file"]]
-                matches = points.find(row["path"], row["line"], function=row["function"],
-                                      helper=row["helper"], limit=3)
-                row["example_ids"] = [node["id"] for node in matches["nodes"]]
+                detail = costs.at(row, limit=3)
+                row["nodes"] = detail["nodes"]
+                row["remainder"] = detail["remainder"]
+                row["example_ids"] = [node["id"] for node in detail["nodes"]]
         if comparing and "previous" not in result:
             raise RuntimeError("the edit did not produce consecutive generations")
         if by_origin and comparing:

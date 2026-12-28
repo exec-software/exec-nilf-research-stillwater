@@ -41,7 +41,7 @@ class MotionOrigins(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         root = Path(temporary.name)
         cls.builder = (ROOT / BUILDER).read_text(encoding="utf-8")
-        older = cls.builder.replace("@span(0, 340)", "@span(0, 339)", 1)
+        older = cls.builder.replace("@span(0, current()(340))", "@span(0, current()(339))", 1)
         older = older.replace("scatter_value(", "previous_scatter(")
         (root / BUILDER).parent.mkdir()
         (root / BUILDER).write_text(older, encoding="utf-8")
@@ -110,6 +110,17 @@ class MotionOrigins(unittest.TestCase):
         self.assertEqual(row["path"], BUILDER.as_posix())
         self.assertIn(row["line"], range(helper.lineno, helper.end_lineno + 1))
         self.assertTrue(1 <= len(row["example_ids"]) <= 3)
+        for item in report["hotspots"]:
+            nodes = item["nodes"]
+            self.assertEqual(item["example_ids"], [n["id"] for n in nodes])
+            self.assertEqual(nodes, sorted(nodes, key=lambda n: (-n["total"], n["id"])))
+            self.assertEqual(item["total"], item["remainder"] + sum(n["total"] for n in nodes))
+            for node in nodes:
+                self.assertGreater(node["total"], 0)
+                self.assertEqual(node["mean"], node["total"] / report["frames"])
+                location = maps[item["file"]].locate(item["function"], node["id"])
+                self.assertEqual((location["line"], location["helper"]), (item["line"], item["helper"]))
+                self.assertTrue(node["op"])
         for key in row["example_ids"]:
             point = maps[row["file"]].locate("motion", key)
             self.assertEqual((point["path"], point["line"], point["helper"]),
