@@ -15,6 +15,8 @@ if not api.is_file():
     api = sdk
 sys.path.insert(0, str(api))
 from hive import (
+    all_of,
+    any_of,
     array,
     branch,
     break_if,
@@ -370,7 +372,8 @@ def along_path(u, depth):
 
 
 def trail(u, depth):
-    return both(both(depth >= 44, depth <= 65), along_path(u, depth) < 6)
+    # Only the rows containing steps need the Matrix path calculation.
+    return all_of(depth >= 44, lambda: depth <= 65, lambda: along_path(u, depth) < 6)
 
 
 # The Ny and Matrix profile supplies the islands. The graph applies the
@@ -450,13 +453,17 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
             branch(both(alt > 2, n % 4 == 1), lambda: line(p, x + 1, y + 2, 3, 0xE38445))
             branch(both(alt > 3, n % 4 == 2), lambda: line(p, x - 2, y - 1, 3, 0xE8AC5C))
 
-            # Keep a clear view of the lookout and the trail.
-            outside = (call("contours::distance", u - 168) > 44).select(
-                True, (depth < 31).select(True, depth > 73)
-            )
+            # Check clearance only where a pine could actually grow.
             grow = both(n < (alt < 7).select(80, 156), alt >= 3)
 
-            @when(both(grow, both(along_path(u, depth) > 12, outside)))
+            def outside_lookout():
+                return any_of(
+                    depth < 31,
+                    lambda: depth > 73,
+                    lambda: call("contours::distance", u - 168) > 44,
+                )
+
+            @when(all_of(grow, outside_lookout, lambda: along_path(u, depth) > 12))
             def pine():
                 h = 12 + n % 21 + depth // 7
                 shadow = (depth < 29).select(0x514365, warm.select(0x183748, 0x212F46))

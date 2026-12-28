@@ -1,0 +1,78 @@
+diff --git a/hive/__init__.py b/hive/__init__.py
+index 5b02b52550b141e52c6119a751d6619ca900993a..ae8867e2958fd936df3a0206c9371ccefca6979a 100644
+--- a/hive/__init__.py
++++ b/hive/__init__.py
+@@ -1,6 +1,6 @@
+ """Hivemind binary frontend and graph tools for the NIL SDK."""
+
+-from .author import (alloc, array, asm, attempt, borrow, branch, break_if, call,
++from .author import (all_of, alloc, any_of, array, asm, attempt, borrow, branch, break_if, call,
+                      cell, check, choose, current, fn, format_text, free, invoke,
+                      live_enabled, reload_point, reload_run, reload_version,
+                      loop, move, nil_import, owned, raise_, ref, ret, rethrow, scope,
+@@ -13,7 +13,7 @@ from .graph import Graph, Value, kernel
+ from .hvb import annotation, ensures, link, module, record
+
+ __all__ = ["Binary", "Call", "Graph", "LiveBuffer", "LiveJournal", "LiveError", "LiveSession", "Rejected", "Source", "Value", "alloc",
+-           "annotation", "array", "asm", "attempt", "borrow", "branch", "break_if",
++           "all_of", "annotation", "any_of", "array", "asm", "attempt", "borrow", "branch", "break_if",
+            "call", "cell", "check", "choose", "current", "ensures", "fn",
+            "format_text", "free", "invoke", "kernel", "link", "live_enabled", "reload_point", "reload_run", "reload_version", "loop", "module",
+            "move", "nil_import", "owned", "raise_", "record", "ref", "ret", "rethrow",
+diff --git a/hive/author.py b/hive/author.py
+index 903fdb9b0031e23e46dc3d96b944baa8a30ebd3a..593f84de256af56d5c6cceed6659e504ea7f3654 100644
+--- a/hive/author.py
++++ b/hive/author.py
+@@ -135,6 +135,8 @@ def ret(value=None): current().ret(value)
+ def tuple_(*values): return current().tuple(*values)
+ def struct(name, /, **fields): return current().struct(name, **fields)
+ def format_text(*parts): return current().format(*parts)
++def all_of(first, *rest): return current().all_of(first, *rest)
++def any_of(first, *rest): return current().any_of(first, *rest)
+ def choose(predicate, yes_fn, no_fn): return current().choose(predicate, yes_fn, no_fn)
+ def asm(target, template, *inputs, output=None):
+     dest = output._slot if isinstance(output, ref) else output
+diff --git a/hive/graph.py b/hive/graph.py
+index b69a9be429a0a8cfc5860b0edf78d77fa7bb5a26..5eb757261727b4bdb6f328ff0144bc03f9ca9b77 100644
+--- a/hive/graph.py
++++ b/hive/graph.py
+@@ -373,6 +373,39 @@ class Graph:
+         no = self._region(no_fn, needs_yield=True)
+         return self._emit("g_choose", cond, yes, no, effect=True)
+
++    def all_of(self, first, *rest):
++        """Evaluate left to right until false. Terms after the first are builders."""
++        return self._short_circuit(first, rest, False)
++
++    def any_of(self, first, *rest):
++        """Evaluate left to right until true. Terms after the first are builders."""
++        return self._short_circuit(first, rest, True)
++
++    def _short_circuit(self, first, rest, stop):
++        name = "any_of" if stop else "all_of"
++        if not rest or not all(callable(term) for term in rest):
++            raise TypeError(f"{name} requires a condition and one or more zero-argument builders")
++
++        # A balanced tree keeps region depth logarithmic. Only enter the
++        # right subtree when the left subtree has not settled the result.
++        def build(lo, hi):
++            if hi == lo + 1:
++                value = first if lo == 0 else rest[lo - 1]()
++                if not isinstance(value, (Value, bool)):
++                    raise TypeError(f"{name} condition {lo + 1} must be a graph value or bool")
++                return value
++            mid = (lo + hi) // 2
++            left = build(lo, mid)
++
++            def right():
++                return build(mid, hi)
++
++            if stop:
++                return self.choose(left, lambda: True, right)
++            return self.choose(left, right, lambda: False)
++
++        return build(0, len(rest) + 1)
++
+     def branch(self, test, yes, no=None):
+         cond = self._use(test)
+         self._emit("g_branch", cond, self._region(yes), self._region(no), effect=True, value=False)
