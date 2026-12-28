@@ -8,6 +8,7 @@ Updated December 28, 2026.
 | --- | --- |
 | Framework source units | [ADR 0008](adr/0008-framework-source-units.md) records the source split and mobile pin. [ADR 0009](adr/0009-djinn-host-package.md) selects the Djinn host package for desktop and Android builds. The four desktop graphs and the Android landscape graph regenerate byte for byte with the framework's Hivemind unit. |
 | Mixed-language terrain | Linked NIL includes calls in all six directions between Hivemind, Ny and Matrix. Ny includes a wave phase from `fold.hvb` and Matrix includes a centerline from `trail.hvb`. |
+| Terrain scratchpads | [ADR 0021](adr/0021-terrain-scratchpads.md) tracks three identical walks across a rerun and an inline path edit. Ny, Matrix and Hivemind each keep the same VM process and coordinate. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

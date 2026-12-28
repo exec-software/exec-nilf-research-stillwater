@@ -1,0 +1,13 @@
+read relief
+read erosion
+
+!!! Start on the first stone step. Sample the raw ridge and trail distance.
+variable u is 168
+value depth is 44
+say relief::ridges with u being u, depth being depth, seed being 37
+say erosion::path-distance with u being u, depth being depth
+
+!!! Move one grid cell east. The next live run starts here.
+set u to u plus 8
+value clearance is erosion::path-distance with u being u, depth being depth
+say clearance
