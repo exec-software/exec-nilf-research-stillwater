@@ -124,6 +124,11 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
                 row["nodes"] = detail["nodes"]
                 row["remainder"] = detail["remainder"]
                 row["example_ids"] = [node["id"] for node in detail["nodes"]]
+                # The costliest individual IDs can hide a cheaper operation
+                # repeated many times. Group the full line before truncation.
+                grouped = costs.operations(row, limit=3)
+                row["operations"] = grouped["operations"]
+                row["operation_remainder"] = grouped["remainder"]
         if comparing and "previous" not in result:
             raise RuntimeError("the edit did not produce consecutive generations")
         if by_origin and comparing:

@@ -629,7 +629,7 @@ def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     end = x + width
     right = (end > W).select(W, end)
     branch(left >= right, lambda: ret(at))
-    rows = writer(out, STROKE, start=at)
+    rows = writer(out, STROKE, start=at, short_circuit=True)
     row = y * W
     first_pixel = row + left
     end_pixel = row + right

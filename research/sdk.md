@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/a82a9c95264bf91f29a07444fd3b5b4336c83f07)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/7493f0e24efcb5c218f810b77614f2052cb92022)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -26,7 +26,14 @@ edit moves lines. A map describes the builder at the time it ran.
 `NodeCosts` collects actual work by node over one generation. Feed it
 the receipt after each measured rerun and call `costs.at(hotspot)` on
 the matching line report. The [motion driver](../tools/profile_motion.py)
-keeps only the active revision's node totals. Use
+keeps only the active revision's node totals. Use `costs.operations(hotspot)`
+to rank repeated operations across the entire line. The separate
+`remainder` from each query reconciles its own ranking. This exposed
+repeated selections in the checked span writer. The generator now uses
+`writer(out, STROKE, start=at, short_circuit=True)` to stop validation
+at the first failure. Its arguments have already been evaluated.
+
+Use
 `@fn(share_literals=True)` to reuse visible integer and Boolean operands.
 When one number needs a separate edit, give it its own ID with
 `current()(value)`, as the water loop does for its 340 flecks.
