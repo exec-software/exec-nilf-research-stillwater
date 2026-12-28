@@ -132,9 +132,12 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
         if comparing and "previous" not in result:
             raise RuntimeError("the edit did not produce consecutive generations")
         if by_origin and comparing:
-            helpers = vm.profile(frames=frames, group="helper", sort=sort)
+            # Combine each helper's lines before comparing matching ticks.
+            # Merely moving a line must not count as extra work in its helper.
+            helpers = vm.profile(frames=frames, group="helper", sort=sort, paired=True)
             result["helper_changes"] = helpers["changes"]
             result["changed_helpers"] = helpers["changed_groups"]
+            result["paired"]["helpers"] = helpers["paired"]["groups"]
         windows = [result, result["previous"]] if comparing else [result]
         if any(w["frames"] != frames or w["first_run"] != 2 for w in windows):
             raise RuntimeError("requested warm frames did not fit in the live history")

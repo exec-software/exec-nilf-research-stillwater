@@ -77,7 +77,7 @@ def distance(x):
 
 def scatter_value(value):
     n = value % 4093
-    return ((n * n * 97 + n * 31) % 104729) % 1000
+    return (n * (n * 97 + 31) % 104729) % 1000
 
 
 @fn(public=True)
@@ -625,6 +625,17 @@ def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     # A negative cursor is sticky. Either sign bit makes the OR negative.
     branch((at | y) < 0, lambda: ret(at))
     branch(y >= H, lambda: ret(at))
+
+    # A point needs one mask read. The bit test clips both edges for a
+    # power-of-two canvas. Other widths use the general scan below.
+    if W > 0 and (W & (W - 1)) == 0:
+        @when(width == 1)
+        def point():
+            branch((x & (W - 1)) != x, lambda: ret(at))
+            rows = writer(out, STROKE, start=at, short_circuit=True)
+            branch(land[y * W + x] == 0, lambda: rows.emit(x, y, 1, color))
+            ret(rows.used)
+
     left = (x < 0).select(0, x)
     end = x + width
     right = (end > W).select(W, end)
@@ -649,7 +660,7 @@ def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
         pixel = cursor.v
         # Check the clipped end after each pixel so even a one-pixel
         # tail stays in bounds. Carry the cursor only between groups.
-        for _ in range(4):
+        for _ in range(2):
             next_pixel = pixel + one
 
             @when(land[pixel] != 0)
@@ -700,17 +711,17 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
     def shimmer():
         sun = 336 - cam // 5
         seed_offset = seed * 83 + 900000
+        # Bind the three row offsets once per tick, before the water loop.
+        origins = {row: seed_offset + row * 307 for row in (52, 32, 11)}
         sunlight = color_ramp(0xF79D6A, 0xFFF2B1, 24)
         water = color_ramp(0xEEA38B, 0x477B9E, 167)
 
         @span(0, current()(340), hoist_literals=True)
         def fleck(i):
-            # All three samples share the seed and fleck index. Only
-            # the row changes, and its offset is constant at trace time.
-            base = i * 113 + seed_offset
+            step_x = i * 113
 
             def sample(row):
-                return scatter_value(base + row * 307)
+                return scatter_value(step_x + origins[row])
 
             n = sample(52)
             t = (tick + n) % 48
@@ -723,18 +734,29 @@ def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
             @when(size > 0)
             def visible():
                 y = 124 + sample(32) % 163
-                half = (y - 121) // 3 + 19
                 position = sample(11)
-                bright = i < 135
-                x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
-                x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)
-                color = bright.choose(lambda: sunlight(strength), lambda: water(y - 121))
-                dash(x - size // 2, y, size, color)
+                step = t // 4 - 6
+                drift = (n % 2 == 0).select(step, -step)
+                offset = size // 2
 
-                @when(both(bright, both(n % 5 == 0, strength > 20)))
-                def sparkle():
-                    dash(x, y - 1, 1, 0xFFF3BC)
-                    dash(x, y + 1, 1, 0xFFF3BC)
+                # Only sunlit flecks need the reflection width and sparkle test.
+                def sunlit():
+                    half = (y - 121) // 3 + 19
+                    x = sun + position % (half * 2) - half + drift
+                    dash(x - offset, y, size, sunlight(strength))
+
+                    @when(strength > 20)
+                    def crest():
+                        @when(n % 5 == 0)
+                        def sparkle():
+                            dash(x, y - 1, 1, 0xFFF3BC)
+                            dash(x, y + 1, 1, 0xFFF3BC)
+
+                def open_water():
+                    x = position % (W + 12) - 6 + drift
+                    dash(x - offset, y, size, water(y - 121))
+
+                branch(i < 135, sunlit, open_water)
 
     for i, (x, y) in enumerate(FLOCK):
         # Stagger the wing beats and let each bird clear an edge before wrapping.
