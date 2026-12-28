@@ -12,11 +12,14 @@ from tkinter import font
 
 if __package__:
     from .frame_io import HEIGHT, WIDTH, compare_frames, read_frame
+    from .playback import next_seed
 else:
     from frame_io import HEIGHT, WIDTH, compare_frames, read_frame
+    from playback import next_seed
 
 HEADER, CONTROLS = 48, 50
 FOOTER = CONTROLS + 84
+HOLD_MS = 750
 PANEL, MATTE, RULE = "#151c29", "#0c111c", "#30394a"
 TEXT, MUTED, AMBER, MINT, SALMON = "#f1f4fa", "#a5b2c8", "#ffbc78", "#75dcc4", "#ff9986"
 
@@ -151,7 +154,7 @@ class Session:
 class Preview:
     """A resizable, nearest-neighbour preview with a persistent runtime inspector."""
 
-    def __init__(self, root: tk.Tk, status="Starting", *, seed=37, camera=0):
+    def __init__(self, root: tk.Tk, status="Starting", *, seed=37, camera=0, play=False):
         self.root = root
         self.session = Session(status=status)
         self.image = self._source = None
@@ -159,6 +162,8 @@ class Preview:
         self._pinned_image = self._highlight = self._overlay = None
         self._split = WIDTH // 2
         self._changes_only = self._dragging = False
+        self.playing = play
+        self._play_timer = None
         self._scale = 0
         self._size = None
         self.frame_generation = self.frame_run = None
@@ -192,6 +197,7 @@ class Preview:
             self._fonts[role] = font.Font(root=root, family=family, size=-size, weight=weight)
         self._make_controls(seed, camera)
         self.canvas.bind("<Configure>", self._resize)
+        root.bind("<Unmap>", lambda e: self.pause() if e.widget is root else None)
 
     def _make_controls(self, seed, camera):
         self.seed = tk.StringVar(self.root, str(seed))
@@ -223,7 +229,12 @@ class Preview:
                 disabledforeground=MUTED, relief="flat", borderwidth=0, highlightthickness=1,
                 highlightcolor=MINT, highlightbackground=RULE, selectbackground="#31556a",
             )
-            entry.bind("<FocusIn>", lambda _: entry.selection_range(0, "end"))
+
+            def select(_event):
+                self.pause()
+                entry.selection_range(0, "end")
+
+            entry.bind("<FocusIn>", select)
             self._controls.append(entry)
             return (label, button(left, lambda: self._step(value, -step)), entry,
                     button(right, lambda: self._step(value, step)))
@@ -231,10 +242,10 @@ class Preview:
         self._seed_group = stepper("SEED", self.seed, 1, "−", "+")
         self._camera_group = stepper("CAMERA", self.camera, 8, "←", "→")
         self.render_button = button("Render  ↵", self.render, primary=True)
+        self.play_button = button("Play seeds", self.toggle_play, primary=True)
         self.pin_button = button("Pin frame", self.toggle_pin, primary=True)
         self.diff_button = button("Changes", self.toggle_changes, primary=True)
-        self._hint = tk.Label(self._bar, font=self._fonts["body"], bg=PANEL, fg=MUTED,
-                              text="[ ]  Seed ±1       ← →  Camera ±8", anchor="e")
+        self._hint = tk.Label(self._bar, font=self._fonts["body"], bg=PANEL, fg=MUTED, anchor="e")
         for value in (self.seed, self.camera):
             value.trace_add("write", self._edit)
         for key, value, step in (("bracketleft", self.seed, -1), ("bracketright", self.seed, 1),
@@ -242,7 +253,8 @@ class Preview:
             self.root.bind(f"<{key}>", lambda e, v=value, n=step: self._key(e, v, n))
         for key in ("Return", "KP_Enter"):
             self.root.bind(f"<{key}>", lambda _: self.render())
-        for key, action in (("p", self.toggle_pin), ("d", self.toggle_changes)):
+        for key, action in (("p", self.toggle_pin), ("d", self.toggle_changes),
+                            ("space", self.toggle_play)):
             self.root.bind(f"<{key}>", lambda e, fn=action: self._shortcut(e, fn))
         self.canvas.bind("<Button-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
@@ -251,23 +263,29 @@ class Preview:
 
     def _place_controls(self, width, top):
         self._bar.place(x=0, y=top, width=width, height=CONTROLS - 1)
-        compact = width < 800
+        compact = width < 890
         x = 8 if compact else 16
-        for group, label in ((self._seed_group, 38), (self._camera_group, 62)):
-            for widget, size in zip(group, (label, 23, 42, 23) if compact else (label + 9, 32, 64, 32)):
+        for group, label in ((self._seed_group, 38), (self._camera_group, 60)):
+            for widget, size in zip(group, (label, 22, 42, 22) if compact else (label + 9, 32, 64, 32)):
                 widget.place(x=x, y=9, width=size, height=32)
                 x += size
-            x += 8 if compact else 20
-        right = width - (80 if compact else 126)
-        self.render_button.place(x=right, y=8, width=72 if compact else 110, height=34)
+            x += 6 if compact else 20
+        right = width - (70 if compact else 126)
+        self.render_button.configure(text="Render" if compact else "Render  ↵")
+        self.render_button.place(x=right, y=8, width=62 if compact else 110, height=34)
+        right -= 54 if compact else 120
+        self.play_button.place(x=right, y=8, width=50 if compact else 112, height=34)
         self._compact = compact
         self._sync_comparison()
+        self._sync_play()
         for widget in (self.pin_button, self.diff_button):
-            size = 55 if compact else 93
+            size = 45 if compact else 93
             widget.place(x=x, y=8, width=size, height=34)
-            x += size + (5 if compact else 8)
+            x += size + (4 if compact else 8)
         available = right - x - 12
-        if available >= 225:
+        if available >= 115:
+            hint = "[ ]  Seed ±1       ← →  Camera ±8" if available >= 225 else "Space  Play / pause"
+            self._hint.configure(text=hint)
             self._hint.place(x=x, y=9, width=available, height=32, anchor="nw")
         else:
             self._hint.place_forget()
@@ -275,6 +293,44 @@ class Preview:
     def set_renderer(self, request):
         self._renderer = request
         self._sync_controls()
+
+    def _sync_play(self):
+        compact = getattr(self, "_compact", False)
+        enabled = self.playing or (self.editable and None not in self._values())
+        self.play_button.configure(
+            text="Pause" if self.playing else ("Play" if compact else "▶  Play seeds"),
+            state="normal" if enabled else "disabled",
+            bg=AMBER if self.playing else "#243246", fg=MATTE if self.playing else MINT,
+            activebackground="#ffd096" if self.playing else "#31556a",
+            activeforeground=MATTE if self.playing else MINT,
+        )
+
+    def _cancel_tick(self):
+        if self._play_timer is not None:
+            self.root.after_cancel(self._play_timer)
+            self._play_timer = None
+
+    def pause(self):
+        self._cancel_tick()
+        if self.playing:
+            self.playing = False
+            self._sync_play()
+
+    def toggle_play(self):
+        if self.playing:
+            self.pause()
+        elif self.editable and None not in self._values():
+            self.playing = True
+            self._advance()
+
+    def _advance(self):
+        # A user-supplied seed or camera gets its own frame before the walk.
+        self._play_timer = None
+        if self.playing and self.editable:
+            values = self._values()
+            if values == self._active:
+                values = (next_seed(values[0]), values[1])
+            self._request(values)
 
     def _sync_comparison(self):
         pinned = self._reference is not None
@@ -290,6 +346,9 @@ class Preview:
                              activebackground="#3a4e64", activeforeground=TEXT)
 
     def _shortcut(self, event, action):
+        if event.keysym == "space" and isinstance(event.widget, tk.Button):
+            # The focused button's Tk class binding already handled Space.
+            return
         if not isinstance(event.widget, tk.Entry):
             action()
             return "break"
@@ -376,6 +435,8 @@ class Preview:
         return number(self.seed, 0, 9999), number(self.camera, -128, 128)
 
     def _edit(self, *_):
+        if self._values() != self._active:
+            self.pause()
         self._notice = ""
         self._sync_controls()
         self._draw()
@@ -396,10 +457,14 @@ class Preview:
             bg=MINT if enabled and valid else "#243246",
         )
         self._sync_comparison()
+        self._sync_play()
 
     def render(self):
         """Send one validated request. The watcher acknowledges it asynchronously."""
-        values = self._values()
+        self.pause()
+        return self._request(self._values())
+
+    def _request(self, values):
         if not self.editable or None in values:
             return False
         self.canvas.focus_set()
@@ -419,11 +484,18 @@ class Preview:
         self.session.event(event)
         if kind in ("ready", "applied", "rerun", "error", "stopped"):
             self._boundary = False
+            self._cancel_tick()
+        if kind in ("rejected", "rerun_rejected", "error", "stopped") or "exitCode" in event:
+            self.pause()
         if kind == "waiting":
             self._boundary = "exitCode" not in event
         elif kind == "rerun":
             if self._pending is not None:
                 self._active = self._pending
+                # Publish the new seed only when the VM accepted it. A rejected
+                # advance leaves both the displayed value and the image intact.
+                if self._values()[0] != self._active[0]:
+                    self.seed.set(str(self._active[0]))
             self._pending = None
             self._notice = ""
         elif kind == "rerun_rejected":
@@ -456,6 +528,11 @@ class Preview:
         self._size = (width, height)
         self._compare()
         self._draw()
+        # Only a completed image schedules another request. Compilation and
+        # rendering time never accumulate a queue of missed ticks.
+        self._cancel_tick()
+        if self.playing and self.editable:
+            self._play_timer = self.root.after(HOLD_MS, self._advance)
 
     def _fit(self):
         width = self.canvas.winfo_width()

@@ -225,8 +225,7 @@ def bird(p: "array<i32>", x, y):
 
 
 # Three mountain ranges with different parallax, light and snowfields.
-@fn
-def ranges(p: "array<i32>", cam, seed):
+def mountains(p, cam, seed):
     @span(0, W)
     def slice_at(x):
         u = x + cam // 4 + seed % 37
@@ -270,7 +269,15 @@ def ranges(p: "array<i32>", cam, seed):
 
     line(p, 0, 120, W, 0xE28D80)
     line(p, 301 - cam // 2, 121, 61, 0xFFD88B)
-    flock = array(tuple_(272, 49), tuple_(285, 43), tuple_(295, 48), tuple_(265, 55), tuple_(281, 58))
+
+
+FLOCK = ((272, 49), (285, 43), (295, 48), (265, 55), (281, 58))
+
+
+@fn
+def ranges(p: "array<i32>", cam, seed):
+    mountains(p, cam, seed)
+    flock = array(*(tuple_(x, y) for x, y in FLOCK))
 
     @span(0, flock.method("len"))
     def fly(i):
@@ -478,8 +485,7 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
         branch(both(alt == 0, ground < H), lambda: line(p, x - 2, ground + 3, n % 7 + 5, 0xFEB372))
 
 
-@fn
-def sail(p: "array<i32>", x, y):
+def sail_shape(p, x, y, line, box, flutter=None):
     line(p, x - 20, y + 4, 42, 0xFFB667)
     line(p, x - 10, y + 6, 23, 0xEA835A)
     box(p, x - 14, y, 29, 2, 0x41293C)
@@ -491,9 +497,18 @@ def sail(p: "array<i32>", x, y):
         line(p, x - 1, y - 25 + j, 1 + j * 2 // 3, 0xFFE19B)
         line(p, x - 4 - j // 2, y - 24 + j, 1 + j // 2, 0xE86444)
 
-    line(p, x - 1, y - 28, 6, 0xF34F38)
+    if flutter is None:
+        line(p, x - 1, y - 28, 6, 0xF34F38)
+    else:
+        line(p, x - 1, y - 28, 3, 0xF34F38)
+        line(p, x + 2, y - 28 + flutter, 3, 0xF34F38)
     line(p, x - 5, y + 8, 11, 0x914657)
     line(p, x - 2, y + 11, 8, 0xE07857)
+
+
+@fn
+def sail(p: "array<i32>", x, y):
+    sail_shape(p, x, y, line, box)
 
 
 # Uncompressed 24-bit, top-left-origin TGA. Width and height are little-endian.
@@ -569,6 +584,122 @@ def draw_scene(p, seed, cam, samples):
 def paint(p: "array<i32>", seed, cam, samples: "array<i32>"):
     draw_scene(p, seed, cam, samples)
     return 0
+
+
+# The native canvas keeps one background texture per landscape. The layer
+# above the boat doubles as a visibility mask for the animated strokes.
+@fn(public=True)
+def stage(p: "array<i32>", seed, cam, samples: "array<i32>", land: "array<i32>"):
+    atmosphere(p, 336 - cam // 5, seed)
+    mountains(p, cam, seed)
+    reflection(p, seed, cam, samples)
+
+    @span(0, W * H)
+    def clear(i):
+        land[i] = 0
+
+    terrain(land, seed, cam, samples)
+
+    @span(0, W * H)
+    def composite(i):
+        @when(land[i] != 0)
+        def cover():
+            p[i] = land[i]
+
+    return 0
+
+
+@fn
+def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
+    # Split a run wherever it passes behind the foreground. Four i32s
+    # describe a visible span. Propagate overflow without partial commands.
+    branch(any_of(at < 0, lambda: y < 0, lambda: y >= H), lambda: ret(at))
+    count = cell(at)
+    start = cell(-1)
+    end = x + width
+    right = (end > W).select(W, end)
+
+    @span((x < 0).select(0, x), right + 1)
+    def scan(col):
+        visible = all_of(col < right, lambda: land[y * W + col] == 0)
+        @when(both(visible, start.v < 0))
+        def begin():
+            start.v = col
+
+        @when(both(visible == False, start.v >= 0))
+        def flush():
+            i = count.v
+            branch(i + 4 > out.method("len").cast("i32"), lambda: ret(-1))
+            out[i] = start.v
+            out[i + 1] = y
+            out[i + 2] = col - start.v
+            out[i + 3] = color
+            count.v = i + 4
+            start.v = -1
+
+    return count.v
+
+
+@fn(public=True)
+def motion(out: "array<i32>", land: "array<i32>", seed, cam, tick):
+    # Tick zero exactly reconstructs the original still. All positions
+    # depend on elapsed time, so a dropped frame never causes catch-up work.
+    count = cell(0)
+
+    def dash(x, y, width, color):
+        count.v = stroke(out, land, count.v, x, y, width, color)
+
+    @when(tick > 0)
+    def shimmer():
+        sun = 336 - cam // 5
+
+        @span(0, 340)
+        def fleck(i):
+            y = 124 + call("contours::scatter", i, 32, seed) % 163
+            n = call("contours::scatter", i, 52, seed)
+            t = (tick + n) % 48
+            strength = 24 - wave(t, 24)
+            half = (y - 121) // 3 + 19
+            position = call("contours::scatter", i, 11, seed)
+            bright = i < 135
+            x = bright.select(sun + position % (half * 2) - half, position % (W + 12) - 6)
+            x = x + (n % 2 == 0).select(1, -1) * (t // 4 - 6)
+            size = strength * (4 + n % 12) // 24
+            c = bright.select(blend(0xF79D6A, 0xFFF2B1, strength, 24),
+                              blend(0xEEA38B, 0x477B9E, y - 121, 167))
+            dash(x - size // 2, y, size, c)
+
+            @when(both(bright, both(n % 5 == 0, strength > 20)))
+            def sparkle():
+                dash(x, y - 1, 1, 0xFFF3BC)
+                dash(x, y + 1, 1, 0xFFF3BC)
+
+    for i, (x, y) in enumerate(FLOCK):
+        # Stagger the wing beats and let each bird clear an edge before wrapping.
+        u = (x - cam // 3 + tick // 2 + 8) % (W + 16) - 8
+        v = y + wave(tick // 6 + i + 3, 9) - (6 - i)
+        wing = (tick == 0).select(0, wave(tick + i * 3, 8) // 2 - 1)
+        # Keep the inner wing feathers connected throughout the upstroke.
+        joint = (wing + 1) // 2
+        dash(u - 3, v + wing, 1, 0x4B3558)
+        dash(u - 2, v + joint, 1, 0x4B3558)
+        dash(u - 1, v + 1, 2, 0x4B3558)
+        dash(u + 1, v + joint, 1, 0x4B3558)
+        dash(u + 2, v + wing, 1, 0x4B3558)
+
+    def strip(_, x, y, width, color):
+        dash(x, y, width, color)
+
+    def rectangle(_, x, y, width, height, color):
+        @span(y, y + height)
+        def rows(row):
+            dash(x, row, width, color)
+
+    x = 329 - cam + wave(tick // 6 + 12, 24) - 12
+    y = 207 + wave(tick + 12, 24) // 8 - 1
+    flutter = (tick == 0).select(0, wave(tick, 8) // 3 - 1)
+    sail_shape(out, x, y, strip, rectangle, flutter)
+    return count.v
 
 
 @fn
@@ -736,7 +867,7 @@ sources = {
     "fold.hvb": bytes(phase),
     "trail.hvb": bytes(centerline),
     "main.hvb": unit(*program),
-    "landscape.hvb": unit(module("landscape"), *dependencies, unit(*drawing, paint)),
+    "landscape.hvb": unit(module("landscape"), *dependencies, unit(*drawing, paint, stage, stroke, motion)),
 }
 
 

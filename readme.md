@@ -6,7 +6,11 @@ and watch the next frame appear in the same virtual machine. A companion
 GTK postcard editor shows how to change a running application while
 preserving its form data.
 
-![Stillwater at sunset, with a fire lookout above the pines and a sailboat crossing the lake](artifacts/stillwater.png)
+![Three Stillwater seeds with moving birds, a bobbing sailboat and sunlight on the lake](artifacts/motion.gif)
+
+On the [native canvas](mobile/readme.md), press **Play** to follow the
+same sequence as **New scene**. Turn off **Cycle seeds** to linger on a
+favorite lake. The loop above comes from the app’s Hivemind graph.
 
 [Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) ·
 [Edit the landscape](#edit-the-landscape) · [Android](mobile/readme.md) · [Hivemind SDK](research/sdk.md) ·
@@ -124,6 +128,11 @@ fails, the viewer keeps the last completed frame visible. For a single
 frame and a JSON digest without a display, run
 `python3 -I tools/preview.py --headless --frames 1`.
 
+Press **Play seeds** or Space over the landscape to walk the seeds in
+one VM. Pause stops further requests and lets a pending render finish.
+The [headless playback example](docs/terrain.md#play-the-seeds) records
+the seed and camera with each completed frame.
+
 Click **Pin frame** or press **P**. Change the seed or camera and render
 again. Drag across the image to compare the pinned view on the left with
 the new frame on the right. Press **D** to highlight every changed pixel.
@@ -163,8 +172,9 @@ Source("code/terrain/trail.hvb").edit_literal("centerline", 180, 164).save()
 ## Generate a scene on Android
 
 The [Android app](mobile/readme.md) renders the lake on the device with the
-NIL mobile kit. Tap **New scene** for another seed, drag to pan or tap
-the landscape to hide the controls. Stillwater remembers the view on restart.
+NIL mobile kit. Press **Play**, then tap the landscape to hide the
+controls while it runs. Tap again to bring them back. Drag to pan or tap
+**New scene** for a single step. Stillwater remembers the view on restart.
 
 [![Stillwater generating the original scene on Android](artifacts/android.png)](mobile/readme.md)
 

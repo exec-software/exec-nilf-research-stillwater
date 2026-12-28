@@ -17,22 +17,24 @@ pub fn layout(w: f64, h: f64, immersive: bool) -> Layout
     if rail < 158.0 then rail = 158.0 end if
     if rail > 204.0 then rail = 204.0 end if
     if immersive then rail = 0.0 end if
-    let step = if h < 360.0 then h / 360.0 else 1.0 end if
+    let step = if h < 446.0 then h / 446.0 else 1.0 end if
     return Layout { edge: w - rail, center: w - rail / 2.0, inset: rail / 2.0 - 16.0,
-                    top: (h - 360.0 * step) / 2.0, step: step }
+                    top: (h - 446.0 * step) / 2.0, step: step }
 end fn
 
-# 0 is the view. 1 shuffles, 2/3 move the camera, 4 returns home.
+# 0 is the view. 1 shuffles, 2/3 pan, 4 resets, 5 plays, 6 toggles cycling.
 pub fn hit(box: Layout, x: f64, y: f64) -> i32
     if x < box.edge then return 0 end if
     if x < box.center - box.inset or x > box.center + box.inset then return -1 end if
     let row = (y - box.top) / box.step
     if row >= 128.0 and row <= 182.0 then return 1 end if
-    if row >= 228.0 and row <= 282.0 then
+    if row >= 187.0 and row <= 237.0 then return 5 end if
+    if row >= 240.0 and row <= 287.0 then return 6 end if
+    if row >= 322.0 and row <= 376.0 then
         if x < box.center - 4.0 then return 2 end if
         if x > box.center + 4.0 then return 3 end if
     end if
-    if row >= 294.0 and row <= 350.0 then return 4 end if
+    if row >= 385.0 and row <= 442.0 then return 4 end if
     return -1
 end fn
 
@@ -74,7 +76,7 @@ fn serial(seed: i32) -> text
     return digits
 end fn
 
-pub fn draw_panel(g: GameWindow, mark: GamePicture, box: Layout, seed: i32, cam: i32, down: i32)
+pub fn draw_panel(g: GameWindow, mark: GamePicture, box: Layout, seed: i32, cam: i32, down: i32, playing: bool, cycle: bool, elapsed: f64)
     let x = box.center
     let top = box.top
     let s = box.step
@@ -92,24 +94,49 @@ pub fn draw_panel(g: GameWindow, mark: GamePicture, box: Layout, seed: i32, cam:
     die(g, x - 40.0, top + 155.0 * s, gold)
     draw_text_centered(g, "New scene", x + 13.0, top + 144.5 * s, 21.0 * s, 0x22203AFF)
 
-    draw_text(g, "CAMERA", left, top + 199.0 * s, 18.0 * s, 0xC7BED7FF)
-    draw_text_right(g, Convert.i32_to_text(cam), right, top + 196.0 * s, 22.0 * s, 0xFFF1D6FF)
+    let mint: i64 = if down == 5 then 0x51B4A3FF as i64 else 0x70D9C1FF as i64 end if
+    let mid = top + 212.0 * s
+    button(g, x, mid, side * 2.0, 46.0 * s, mint)
+    if playing then
+        draw_rectangle(g, x - 38.0 * s, mid - 7.0 * s, 4.0 * s, 14.0 * s, 0x22203AFF)
+        draw_rectangle(g, x - 31.0 * s, mid - 7.0 * s, 4.0 * s, 14.0 * s, 0x22203AFF)
+        draw_text_centered(g, "Pause", x + 10.0 * s, mid - 10.5 * s, 21.0 * s, 0x22203AFF)
+    else
+        for i in range(5)
+            let d = (i as f64) * 1.6
+            draw_rectangle(g, x - 30.0 * s, mid + d * s, (12.0 - d * 1.5) * s, 1.6 * s, 0x22203AFF)
+            draw_rectangle(g, x - 30.0 * s, mid - (d + 1.6) * s, (12.0 - d * 1.5) * s, 1.6 * s, 0x22203AFF)
+        end for
+        draw_text_centered(g, "Play", x + 10.0 * s, mid - 10.5 * s, 21.0 * s, 0x22203AFF)
+    end if
+    if cycle and elapsed > 0.0 then
+        draw_rectangle(g, left + 6.0, mid + 19.0 * s, (2.0 * side - 12.0) * elapsed / 2.5, 3.0 * s, 0x2C796FFF)
+    end if
+    let track: i64 = if cycle then 0x77BAE9FF as i64 else 0x545078FF as i64 end if
+    let switch_y = top + 262.0 * s
+    draw_text(g, "Cycle seeds", left, switch_y - 9.0 * s, 17.0 * s, 0xE6E2F3FF)
+    button(g, right - 17.0 * s, switch_y, 34.0 * s, 19.0 * s, track)
+    let dot = if cycle then right - 10.0 * s else right - 24.0 * s end if
+    draw_rectangle(g, dot - 5.0 * s, switch_y - 5.0 * s, 10.0 * s, 10.0 * s, 0xFFF3E0FF)
+
+    draw_text(g, "CAMERA", left, top + 293.0 * s, 18.0 * s, 0xC7BED7FF)
+    draw_text_right(g, Convert.i32_to_text(cam), right, top + 290.0 * s, 22.0 * s, 0xFFF1D6FF)
     for i in range(2)
         let direction = if i == 0 then -1.0 else 1.0 end if
         let cx = x + direction * (side / 2.0 + 2.5)
         let tone = if down == i + 2 then 0x615577FF else 0x3B395BFF end if
-        button(g, cx, top + 255.0 * s, side - 5.0, 50.0 * s, tone)
+        button(g, cx, top + 349.0 * s, side - 5.0, 50.0 * s, tone)
         let limit = (i == 0 and cam == -128) or (i == 1 and cam == 128)
         if limit then
-            chevron(g, cx, top + 255.0 * s, direction, 0x77738AFF)
+            chevron(g, cx, top + 349.0 * s, direction, 0x77738AFF)
         else
-            chevron(g, cx, top + 255.0 * s, direction, 0xFFF3E0FF)
+            chevron(g, cx, top + 349.0 * s, direction, 0xFFF3E0FF)
         end if
     end for
-    draw_rectangle(g, left, top + 299.0 * s, side * 2.0, 1.0, 0x49435FFF)
+    draw_rectangle(g, left, top + 391.0 * s, side * 2.0, 1.0, 0x49435FFF)
     if down == 4 then
-        draw_text_centered(g, "Reset view", x, top + 315.0 * s, 20.0 * s, 0xFFBE80FF)
+        draw_text_centered(g, "Reset view", x, top + 407.0 * s, 20.0 * s, 0xFFBE80FF)
     else
-        draw_text_centered(g, "Reset view", x, top + 315.0 * s, 20.0 * s, 0xD6D0E6FF)
+        draw_text_centered(g, "Reset view", x, top + 407.0 * s, 20.0 * s, 0xD6D0E6FF)
     end if
 end fn

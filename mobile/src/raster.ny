@@ -4,6 +4,20 @@ import nil.std.core
 import nil.std.io
 import nil.std.collections
 
+# Each visible run from landscape::motion is x, y, width, RGB.
+pub fn stamp(pixels: array<i32>, strokes: array<i32>, count: i32)
+    let mut i = 0
+    while i < count do
+        let mut at = strokes[i + 1] * 512 + strokes[i]
+        let stop = at + strokes[i + 2]
+        while at < stop do
+            pixels[at] = strokes[i + 3]
+            at = at + 1
+        end while
+        i = i + 4
+    end while
+end fn
+
 # PNG chunk lengths, chunk checksums and the zlib trailer use network order.
 fn be32(data: array<u8>, at: i32, word: i64)
     data[at] = ((word >> 24) & (255 as i64)) as u8

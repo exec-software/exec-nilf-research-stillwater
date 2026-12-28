@@ -22,6 +22,7 @@ APP = "software.exec.stillwater"
 ACTIVITY = APP + "/software.exec.nilmobile.HostActivity"
 REFERENCE = Path(__file__).resolve().parents[1] / "artifacts/stillwater.png"
 DEFAULT = (37, 0)
+SEED_INTERVAL = 2.5
 
 
 def wait_for(description, check):
@@ -112,9 +113,12 @@ def controls(screen):
         return None
     panel = screen.crop(rail)
     shuffle = bounds(panel, (255, 188, 125))
+    play = bounds(panel, (112, 217, 193))
+    enabled = bounds(panel, (119, 186, 233))
+    cycle = enabled or bounds(panel, (84, 80, 120))
     arrows = bounds(panel, (59, 57, 91))
     reset = bounds(panel, (214, 208, 230))
-    if not shuffle or not arrows or not reset or not shuffle[3] < arrows[1] < arrows[3] < reset[1]:
+    if not all((shuffle, play, cycle, arrows, reset)) or not shuffle[3] < arrows[1] < arrows[3] < reset[1]:
         return None
 
     def point(box):
@@ -124,6 +128,7 @@ def controls(screen):
     x, y = point(arrows)
     offset = (arrows[2] - arrows[0]) // 4
     return {"shuffle": point(shuffle), "left": (x - offset, y), "right": (x + offset, y),
+            "play": point(play), "cycle": point(cycle), "cycling": enabled is not None,
             "reset": point(reset), "edge": rail[0]}
 
 
@@ -142,6 +147,71 @@ def visible(screen, frame, edge):
                 samples += 1
                 matches += screen.getpixel((u, v)) == frame.getpixel((x, y))
     return samples > 100 and matches >= 0.96 * samples
+
+
+def check_playback(device, buttons, expect):
+    # Start at a nonzero camera so that an accidental reset is observable.
+    if not buttons["cycling"]:
+        raise RuntimeError("Cycle seeds should be on after startup")
+    device.input("tap", *buttons["right"])
+    buttons, _, initial = expect((37, 24))
+
+    def landscape():
+        # Exclude the control rail and the screen edges from motion checks.
+        image = device.screen()
+        return image.crop((16, 16, buttons["edge"] - 16, image.height - 16))
+
+    view = (4568, 24)
+    device.input("tap", *buttons["play"])
+    wait_for("first automatic seed with camera preserved", lambda: device.view() == view)
+    device.input("tap", *buttons["play"])
+    buttons, _, pixels = expect(view, initial)
+    paused = landscape()
+    time.sleep(SEED_INTERVAL + 0.6)
+    if device.view() != view or ImageChops.difference(paused, landscape()).getbbox():
+        raise RuntimeError("Pause did not freeze the selected landscape")
+    print("Playback advanced the seed, preserved the camera and froze on Pause")
+
+    device.input("tap", *buttons["cycle"])
+
+    def disabled():
+        panel = controls(device.screen())
+        return panel if panel and not panel["cycling"] else None
+
+    buttons = wait_for("Cycle seeds off", disabled)
+    device.input("tap", *buttons["play"])
+    wait_for("motion on the current scene", lambda: ImageChops.difference(paused, landscape()).getbbox())
+    moving = landscape()
+    time.sleep(SEED_INTERVAL + 0.6)
+    wait_for("continued motion", lambda: ImageChops.difference(moving, landscape()).getbbox())
+    if device.view() != view or device.frame().tobytes() != pixels:
+        raise RuntimeError("Motion with Cycle seeds off changed the saved landscape")
+    device.input("tap", *buttons["cycle"])
+    print("Motion continued on a single seed without altering the saved image")
+
+    def advancing():
+        image = device.screen()
+        rail = image.crop((buttons["edge"], 0, image.width, image.height))
+        return bounds(rail, (44, 121, 111))  # Progress bar below Pause.
+
+    wait_for("seed cycling in progress", advancing)
+    pid = device.shell(f"pidof {APP}")
+    device.input("keyevent", "KEYCODE_HOME")
+    # During the Home transition the window can lose focus before the host
+    # gets its last visible frame. Only count time after Android stops it.
+    wait_for("backgrounded activity", lambda: "mStopped=true" in device.shell(f"dumpsys activity {APP}"))
+    held = device.view()
+    time.sleep(SEED_INTERVAL + 0.6)
+    if device.view() != held:
+        raise RuntimeError("A hidden activity advanced the seed")
+    device.start()
+    buttons, _, _ = expect(held)
+    paused = landscape()
+    time.sleep(SEED_INTERVAL + 0.6)
+    if (device.shell(f"pidof {APP}") != pid or device.view() != held
+            or ImageChops.difference(paused, landscape()).getbbox()):
+        raise RuntimeError("Returning from the background restarted or advanced playback")
+    print("Backgrounding during playback paused the scene without a jump on return")
 
 
 def exercise(device):
@@ -210,8 +280,11 @@ def exercise(device):
     if cold != pixels or device.shell(f"pidof {APP}") == pid:
         raise RuntimeError("Cold restart failed to reproduce the saved scene")
     device.input("tap", *buttons["reset"])
-    expect(DEFAULT, cold)
+    buttons, _, _ = expect(DEFAULT, cold)
     print("Resume and cold restart recovered the scene. Reset restored seed 37, camera 0.")
+    check_playback(device, buttons, expect)
+    device.input("tap", *buttons["reset"])
+    expect(DEFAULT)
 
 
 if __name__ == "__main__":

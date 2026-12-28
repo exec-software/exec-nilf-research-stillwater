@@ -11,20 +11,18 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frame_io import HEIGHT, WIDTH, compare_frames, read_frame
 from nil_paths import ROOT, hive_path, sdk_root
-
-SDK = sdk_root()
-sys.path.insert(0, str(hive_path(SDK)))
-from hive import LiveError, LiveSession
-
-
-def scene_args(frame, seed, camera, scale):
-    return ["--live", str(frame), str(seed), str(camera), str(scale)]
+from playback import next_seed, scene_args
 
 
 def launch(project, frame, seed, camera, scale, *, djinn=None):
+    # Keep argument validation and the stream reader usable without a built SDK.
+    sdk = sdk_root()
+    sys.path.insert(0, str(hive_path(sdk)))
+    from hive import LiveSession
+
     return LiveSession(
         project=project,
-        sdk=SDK,
+        sdk=sdk,
         djinn=djinn,
         source="code/terrain/trail.hvb",
         probe=("centerline", 6),
@@ -62,17 +60,30 @@ def observations(session, frame, scale, timeout=0, *, display=None, reference=No
     yield result
 
 
-def headless(session, frame, scale, limit, reference=None):
+def headless(session, frame, scale, limit, reference=None, *, play=None):
     seen = 0
     while not session.done:
         for event in observations(session, frame, scale, 0.25, reference=reference):
+            kind = event["event"]
+            if play and kind == "frame":
+                event["seed"], event["camera"] = play
             print(json.dumps(event, separators=(",", ":")), flush=True)
-            if event["event"] == "frame":
+            if kind == "frame":
                 seen += 1
                 if limit and seen == limit:
                     session.stop()
-            elif event["event"] == "error":
+                elif play:
+                    seed, camera = play
+                    play = (next_seed(seed), camera)
+                    session.request_rerun(args=scene_args(frame, *play, scale))
+            elif kind == "error":
                 return event.get("status", 1)
+            elif play and kind in ("applied", "rejected", "rerun_rejected"):
+                # A bounded walk describes one program. A competing save could
+                # otherwise label its first frame with an unacknowledged seed.
+                raise ValueError("Seed playback interrupted by a source edit or rejected rerun")
+    if play and seen != limit:
+        raise ValueError(f"Seed playback ended after {seen} of {limit} frames")
     return session.status or 0
 
 
@@ -80,6 +91,7 @@ def desktop(root, session, frame, scale, view):
     result = 0
 
     def close(*_):
+        view.pause()
         root.quit()
 
     def poll():
@@ -95,7 +107,7 @@ def desktop(root, session, frame, scale, view):
                 if kind == "stopped":
                     result = event["status"]
                     return
-        except (LiveError, OSError, ValueError) as exc:
+        except (RuntimeError, OSError, ValueError) as exc:
             result = 1
             view.event({"event": "error", "message": str(exc)})
             session.stop()
@@ -119,6 +131,8 @@ def main(argv=None):
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--scale", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--headless", action="store_true", help="emit JSON lines without Tk")
+    parser.add_argument("--play", action="store_true",
+                        help="advance seeds in one VM, starting at --seed (headless requires --frames)")
     parser.add_argument("--frames", type=int, help="stop after N completed frames in headless mode")
     parser.add_argument("--compare", type=Path, metavar="FRAME.tga",
                         help="pin a Stillwater frame before starting the VM")
@@ -127,6 +141,8 @@ def main(argv=None):
         parser.error("seed must be 0..9999 and camera must be -128..128")
     if args.frames is not None and (not args.headless or args.frames < 1):
         parser.error("--frames requires --headless and a positive count")
+    if args.play and args.headless and args.frames is None:
+        parser.error("--headless --play requires --frames")
     frame = ROOT / "artifacts/live.tga"
     try:
         reference = read_frame(args.compare) if args.compare is not None else None
@@ -141,7 +157,7 @@ def main(argv=None):
             parser.error(f"Tk unavailable. Use --headless. {exc}")
         try:
             root = tk.Tk()
-            view = Preview(root, seed=args.seed, camera=args.camera)
+            view = Preview(root, seed=args.seed, camera=args.camera, play=args.play)
             if reference is not None:
                 view.pin(reference, args.compare.name)
         except tk.TclError as exc:
@@ -150,11 +166,12 @@ def main(argv=None):
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         with launch(ROOT, frame, args.seed, args.camera, args.scale) as session:
             if args.headless:
-                return headless(session, frame, args.scale, args.frames, reference)
+                play = (args.seed, args.camera) if args.play else None
+                return headless(session, frame, args.scale, args.frames, reference, play=play)
             return desktop(root, session, frame, args.scale, view)
     except KeyboardInterrupt:
         return 0
-    except (LiveError, OSError, ValueError) as exc:
+    except (RuntimeError, OSError, ValueError) as exc:
         print(json.dumps({"event": "error", "message": str(exc)}), file=sys.stderr)
         return 1
     finally:

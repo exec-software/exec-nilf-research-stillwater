@@ -1,6 +1,8 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software.  All rights reserved.
 """Exercise the preview's decoder and state. DISPLAY also enables Tk integration."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 import struct
@@ -9,13 +11,19 @@ import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 if __package__:
+    from . import preview, preview_ui
     from .frame_io import compare_frames
+    from .playback import next_seed
     from .preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import preview
+    import preview_ui
     from frame_io import compare_frames
+    from playback import next_seed
     from preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
 
 
@@ -117,6 +125,49 @@ class DecoderTests(unittest.TestCase):
                     frame.write_bytes(sample)
                     with self.assertRaises(ValueError):
                         read_tga(frame)
+
+
+class PlaybackTests(unittest.TestCase):
+    def test_seed_cycle_includes_every_scene_once(self):
+        seed = 37
+        visited = set()
+        for _ in range(10000):
+            visited.add(seed)
+            seed = next_seed(seed)
+        self.assertEqual(visited, set(range(10000)))
+        self.assertEqual(seed, 37)
+
+    def test_bounded_walk_requests_one_rerun_per_completed_image(self):
+        session = Mock(done=False, status=0, generation=1, pid=99)
+        session.read.side_effect = [
+            {"event": "ready"}, {"event": "waiting", "run": 1},
+            {"event": "rerun"}, probe(164), {"event": "waiting", "run": 2},
+            {"event": "rerun"}, {"event": "waiting", "run": 3},
+        ]
+        session.stop.side_effect = lambda: setattr(session, "done", True)
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as output:
+            frame = Path(folder) / "live.tga"
+            frame.write_bytes(tga(2))
+            self.assertEqual(preview.headless(session, frame, 2, 3, tga(), play=(37, -42)), 0)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        frames = [e for e in events if e["event"] == "frame"]
+        self.assertEqual([(e["seed"], e["camera"], e["comparison"]["changed_pixels"])
+                          for e in frames], [(37, -42, 0), (4568, -42, 0), (9719, -42, 0)])
+        self.assertEqual(session.request_rerun.call_args_list, [
+            call(args=["--live", str(frame), seed, "-42", "2"]) for seed in ("4568", "9719")
+        ])
+        session.stop.assert_called_once()
+
+    def test_headless_walk_needs_a_limit_and_fails_on_interruption(self):
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            preview.main(["--headless", "--play"])
+        self.assertIn("requires --frames", err.getvalue())
+        for kind in ("applied", "rejected", "rerun_rejected"):
+            session = Mock(done=False)
+            session.read.side_effect = [{"event": kind}]
+            with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "interrupted"):
+                preview.headless(session, Path("unused.tga"), 1, 2, play=(37, 0))
+            session.request_rerun.assert_not_called()
 
 
 class SessionTests(unittest.TestCase):
@@ -252,8 +303,87 @@ class PreviewTests(unittest.TestCase):
         self.root.event_generate("<KeyPress-p>")
         self.assertIsNone(view.delta)
         self.assertFalse(view._changes_only)
-        for button in (view.pin_button, view.diff_button, view.render_button):
-            self.assertLessEqual(button.winfo_x() + button.winfo_width(), WIDTH)
+        edge = 0
+        for button in (view._camera_group[-1], view.pin_button, view.diff_button,
+                       view.play_button, view.render_button):
+            self.assertGreaterEqual(button.winfo_x(), edge)
+            edge = button.winfo_x() + button.winfo_width()
+            self.assertLessEqual(edge, WIDTH)
+
+    def test_play_advances_only_after_frame_and_can_pause_in_flight(self):
+        self.resize(1)
+        view = self.view
+        sent = []
+        view.set_renderer(lambda *args: sent.append(args))
+        view.event({"event": "ready", "generation": 1, "run": 1})
+        view.play_button.invoke()
+        self.assertFalse(view.playing)
+        view.event({"event": "waiting"})
+        view.frame(self.path, data=tga())
+        self.root.focus_force()
+        self.root.update()
+        self.root.event_generate("<KeyPress-space>")
+        self.assertEqual(sent, [(4568, 0)])
+        self.assertTrue(view.playing)
+        self.assertEqual(view.seed.get(), "37")
+        view.event({"event": "rerun", "run": 2})
+        self.assertEqual(view.seed.get(), "4568")
+        view.event({"event": "waiting"})
+        self.root.update()
+        self.assertEqual(len(sent), 1)
+        with patch.object(preview_ui, "HOLD_MS", 0):
+            view.frame(self.path, data=tga())
+            self.root.update()
+        self.assertEqual(sent, [(4568, 0), (9719, 0)])
+        self.assertFalse(view.editable)
+        view.play_button.invoke()
+        self.assertFalse(view.playing)
+        view.event({"event": "rerun", "run": 3})
+        view.event({"event": "waiting"})
+        view.frame(self.path, data=tga())
+        self.assertEqual(view.seed.get(), "9719")
+        self.assertIsNone(view._play_timer)
+        self.assertTrue(view.editable)
+
+    def test_play_preserves_edits_and_pauses_on_rejection_or_hide(self):
+        self.resize(2)
+        view = self.view
+        sent = []
+        view.set_renderer(lambda *args: sent.append(args))
+        view.event({"event": "ready", "generation": 1, "run": 1})
+        view.event({"event": "waiting"})
+        view.frame(self.path, data=tga())
+        view.camera.set("-42")
+        view.play_button.invoke()
+        self.assertEqual(sent, [(37, -42)])
+        view.event({"event": "rerun", "run": 2})
+        view.event({"event": "waiting"})
+        view.frame(self.path, data=tga())
+        self.assertIsNotNone(view._play_timer)
+        view.seed.set("81")
+        self.assertFalse(view.playing)
+        self.assertIsNone(view._play_timer)
+        view.play_button.invoke()
+        self.assertEqual(sent[-1], (81, -42))
+        view.event({"event": "rerun", "run": 3})
+        view.event({"event": "waiting"})
+        view.frame(self.path, data=tga())
+        self.root.withdraw()
+        self.root.update()
+        self.assertFalse(view.playing)
+        self.assertIsNone(view._play_timer)
+        self.root.deiconify()
+        self.root.update()
+        view.play_button.invoke()
+        self.assertEqual(sent[-1], (next_seed(81), -42))
+        view.event({"event": "rerun_rejected", "message": "edit in progress"})
+        self.assertFalse(view.playing)
+        self.assertEqual(view.seed.get(), "81")
+        self.assertIn("edit in progress", self.text())
+        view.play_button.invoke()
+        view.event({"event": "rejected", "diagnostics": [ISSUE]})
+        self.assertFalse(view.playing)
+        self.assertIn(ISSUE["message"], self.text())
 
     def test_state_survives_rerun_and_rejected_edit(self):
         self.resize(2)
