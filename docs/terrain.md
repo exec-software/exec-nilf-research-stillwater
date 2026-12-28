@@ -225,9 +225,17 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 469,679 to 311,086 VM instructions. The largest
+the average fell from 367,459 to 251,069 VM instructions. The largest
 change was in `motion`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
+
+For a comparison the driver also asks Hivemind for `paired=True`.
+Check `paired.frames` and the `lower`, `equal` and `higher` counts under
+`paired.metrics.instructions`. Negative changes mean fewer instructions.
+The percentiles describe the signed differences between matching ticks.
+`paired.budget` counts recovered and newly missed deadlines as well as
+ticks that stayed on the same side of the budget. VM timing includes
+profiling overhead and varies with host load.
 
 Omit `--flecks` to measure the original scene alone. Pass any value from
 0 through 339 to try a lighter water layer. Use `--sort calls` or
@@ -278,15 +286,38 @@ Map files contain relative paths and helper names. Regenerate them after
 any Python change, even one that leaves graph bytes unchanged. An in-memory
 `--flecks` edit has no corresponding builder map.
 
-To reproduce the [literal and scan changes](adr/0016-measured-nodes.md)
+### Measure the water loop
+
+To reproduce the [fixed color ramps and loop bindings](adr/0017-paired-motion.md)
 without an old map, compare function costs against the previous graph.
+Use a trusted baseline. The following commands execute both versions.
 
 ```sh
-git show 3e2c9ad18a8fa05c17d8b3b4f4e432f3e1ac0d28:code/terrain/landscape.hvb > "$work/prior.hvb"
+work=$(mktemp -d)
+git show 8cb26e4b91b9e66a4a4ba201294ea28c045ddf13:code/terrain/landscape.hvb > "$work/prior.hvb"
 python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
+python3 -I tools/test_motion_colors.py
 python3 -I tools/test_stroke.py
 ```
+
+On Linux with a C compiler, time native motion separately. Keep both
+commands on the same available CPU with `taskset -c` if desired. The
+second command compares the current graph with itself to estimate noise.
+
+```sh
+python3 -I tools/benchmark_motion.py --baseline "$work/prior.hvb" --pairs 80
+python3 -I tools/benchmark_motion.py --baseline code/terrain/landscape.hvb --pairs 20
+```
+
+Each pair runs 120 calls per version at seed 37 and camera zero. The
+driver checks every output word during warmup, alternates execution
+order and exchanges module positions for the second half. The pair
+count must be a multiple of four from 4 through 100. Read
+`wall.median_reduction_percent` and `thread_cpu.median_reduction_percent`
+for medians of paired reductions. Each `batches_ns` row contains the
+baseline and current batch durations in that order. These measurements
+exclude building, scene setup, rasterization and presentation.
 
 ### Compare two motion graphs
 

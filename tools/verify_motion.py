@@ -12,25 +12,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import ROOT, hive_path, host_bin, sdk_root
 
 
-def build(sdk, work, name):
+def build(sdk, work, name, *options):
     tools = host_bin(sdk)
     stdlib = sdk / "nilstd" if tools == sdk else sdk / "nilstd/src"
     program = work / name
     subprocess.run([
         tools / "nilcompiler", "--quiet", "--native", "-I", stdlib,
         "-I", work, "-I", ROOT / "code/terrain", "-I", ROOT / "mobile/src",
-        ROOT / "tools" / f"{name}.ny", "-o", program,
+        ROOT / "tools" / f"{name}.ny", *options, "-o", program,
     ], check=True, cwd=work, timeout=120)
     return program
 
 
 def stage_baseline(sdk, work, path):
     sys.path.insert(0, str(hive_path(sdk)))
-    from hive import module
-
     if path.suffix.lower() != ".hvb" or not path.is_file():
         raise ValueError("expected a trusted landscape .hvb file")
     previous = path.read_bytes()
+    current = (ROOT / "code/terrain/landscape.hvb").read_bytes()
+    stage_scenes(work, previous, current)
+    return previous, current
+
+
+def stage_scenes(work, previous, current):
+    from hive import module
+
     header = module("landscape")
     # Only the declaration may need renaming. A qualified self-call would
     # otherwise dispatch to the current graph instead of the baseline.
@@ -38,7 +44,7 @@ def stage_baseline(sdk, work, path):
         raise ValueError("baseline must declare landscape once and use local self-calls")
     (work / "old_scene.hvb").write_bytes(module("old_scene") + previous[len(header):])
     # Pin the current graph across the ordinary and full-loop checks.
-    (work / "landscape.hvb").write_bytes((ROOT / "code/terrain/landscape.hvb").read_bytes())
+    (work / "landscape.hvb").write_bytes(current)
 
 
 def compare(sdk, work):

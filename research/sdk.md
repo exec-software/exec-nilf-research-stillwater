@@ -1,12 +1,12 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/9348b41e96dc330bb97cf83a9477369b094004c0)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/a82a9c95264bf91f29a07444fd3b5b4336c83f07)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
 The [live motion experiment](../docs/terrain.md#profile-the-animation)
-uses `vm.profile(frames=120, group="function")` to compare the same
+uses `vm.profile(frames=120, group="function", paired=True)` to compare the same
 animation ticks across an in-memory graph edit. See
 [the generator](../tools/sculpt.py) for the deferred sail helper and
 checked `writer` used to emit four-element drawing records.
@@ -30,6 +30,10 @@ keeps only the active revision's node totals. Use
 `@fn(share_literals=True)` to reuse visible integer and Boolean operands.
 When one number needs a separate edit, give it its own ID with
 `current()(value)`, as the water loop does for its 340 flecks.
+The water loop also opts into `@loop(hoist_literals=True)` through
+`span`. Implicit integer and Boolean operands are bound once before
+iteration. The [paired experiment](../docs/terrain.md#measure-the-water-loop)
+checks instruction deltas at each tick and times native motion separately.
 
 Hivemind is a binary source frontend for NIL. A module is a stream of
 declarations in a `.hvb` file. A function can contain a graph of numbered

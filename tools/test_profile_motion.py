@@ -14,11 +14,26 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import ROOT, host_bin, sdk_root
+from benchmark_motion import summarize
 
 
 BUILDER = Path("tools/sculpt.py")
 TERRAIN = ROOT / "code/terrain"
 LANDSCAPE = "landscape.hvb"
+
+
+class NativeTiming(unittest.TestCase):
+    def test_recover_order_across_both_layouts(self):
+        report = summarize("10 20\n6 12\n12 24\n20 40\n", "18 36\n30 60\n40 80\n24 48\n", 4)
+        self.assertEqual(report["thread_cpu"]["batches_ns"], [(10, 6), (20, 12), (30, 18), (40, 24)])
+        self.assertEqual(report["wall"]["faster_pairs"], 4)
+        self.assertEqual(report["wall"]["median_reduction_percent"], 40)
+
+    def test_refuse_partial_or_invalid_batches(self):
+        normal = "10 20\n" * 4
+        for broken in ("", "1 2\n" * 3, "0 4\n" * 4, "1 2 3\n" * 4):
+            with self.assertRaises(ValueError):
+                summarize(normal, broken, 4)
 
 
 class MotionOrigins(unittest.TestCase):
@@ -41,7 +56,7 @@ class MotionOrigins(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         root = Path(temporary.name)
         cls.builder = (ROOT / BUILDER).read_text(encoding="utf-8")
-        older = cls.builder.replace("@span(0, current()(340))", "@span(0, current()(339))", 1)
+        older = cls.builder.replace("current()(340)", "current()(339)", 1)
         older = older.replace("scatter_value(", "previous_scatter(")
         (root / BUILDER).parent.mkdir()
         (root / BUILDER).write_text(older, encoding="utf-8")
@@ -82,6 +97,13 @@ class MotionOrigins(unittest.TestCase):
             "--save-origins", self.output,
         ).stdout)
         self.assertEqual((report["group"], report["metric"]), ("origin", "instructions"))
+        paired = report["paired"]
+        self.assertEqual(paired["frames"], 1)
+        self.assertEqual(sum(paired["budget"].values()), 1)
+        for metric in ("instructions", "calls", "elapsed_ns"):
+            delta = paired["metrics"][metric]
+            self.assertEqual(delta["p50"], report["mean_delta"][metric])
+            self.assertEqual(delta["lower"] + delta["equal"] + delta["higher"], 1)
         for generation, window in enumerate((report["previous"], report), 1):
             self.assertEqual((window["generation"], window["first_run"], window["last_run"]),
                              (generation, 2, 2))
