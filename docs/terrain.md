@@ -225,7 +225,7 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 367,459 to 251,069 VM instructions. The largest
+the average fell from 338,918 to 228,595 VM instructions. The largest
 change was in `motion`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
@@ -255,14 +255,15 @@ the checked-in graphs byte for byte. Choose a fresh map directory.
 work="$(mktemp -d)"
 cp code/terrain/landscape.hvb "$work/before.hvb"
 python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
-PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 271 --origins "$work/maps/landscape.hvb.origins.json"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 259 --origins "$work/maps/landscape.hvb.origins.json"
 ```
 
 On this revision, the top line is the span writer inside `flush`.
-It costs 62,406 VM instructions per tick and expands to 215 operations.
-The first three IDs are 54, 55 and 56. The largest measured costs
-belong to three selections at IDs 271, 275 and 278. The command above
-follows the first of those back to the flush at the clipped edge.
+It costs 46,661 VM instructions per tick. The top three individual IDs
+are 259, 260 and 263. The command above follows the first subtraction
+back to the flush at the clipped edge. But the most expensive operation
+across the entire line is `break_if`. Its 40 contributing IDs together
+cost 6,870 instructions per tick.
 Add `--slice up` to see the producers of that value.
 
 Each hotspot's `nodes` list ranks up to three contributing operations.
@@ -270,6 +271,11 @@ Their `total` values plus `remainder` equal the line total. `example_ids`
 lists those same IDs in cost order. The metric is the one selected by
 `--sort`. For instance, `--sort calls` includes only operations that
 actually dispatched a call during the measured ticks.
+
+`operations` groups every contributing ID before ranking the top three
+operation and operator combinations. Each entry counts the distinct IDs
+in `nodes`. Add `operation_remainder` to the group totals to recover the
+same line total. Use the two rankings separately to avoid double counting.
 
 After changing `motion` or `stroke` and regenerating the graphs, compare
 against the saved pair in the same shell.
@@ -288,24 +294,26 @@ any Python change, even one that leaves graph bytes unchanged. An in-memory
 
 ### Measure the water loop
 
-To reproduce the [fixed color ramps and loop bindings](adr/0017-paired-motion.md)
-without an old map, compare function costs against the previous graph.
+To reproduce the [writer comparison](adr/0018-checked-writer.md) without
+an old map, compare function costs against the previous graph.
 Use a trusted baseline. The following commands execute both versions.
 
 ```sh
 work=$(mktemp -d)
-git show 8cb26e4b91b9e66a4a4ba201294ea28c045ddf13:code/terrain/landscape.hvb > "$work/prior.hvb"
+git show f4afb3858a1fb2dfba257ee71e769171f2373859:code/terrain/landscape.hvb > "$work/prior.hvb"
 python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
 python3 -I tools/test_motion_colors.py
 python3 -I tools/test_stroke.py
 ```
 
-On Linux with a C compiler, time native motion separately. Keep both
-commands on the same available CPU with `taskset -c` if desired. The
-second command compares the current graph with itself to estimate noise.
+Use `--vm` for the strict interpreter without profiling. The native
+commands require Linux and a C compiler. Keep the commands on the same
+available CPU with `taskset -c` if desired. The last command compares
+the current graph with itself to estimate noise.
 
 ```sh
+python3 -I tools/benchmark_motion.py --vm --baseline "$work/prior.hvb" --pairs 16
 python3 -I tools/benchmark_motion.py --baseline "$work/prior.hvb" --pairs 80
 python3 -I tools/benchmark_motion.py --baseline code/terrain/landscape.hvb --pairs 20
 ```
@@ -314,8 +322,10 @@ Each pair runs 120 calls per version at seed 37 and camera zero. The
 driver checks every output word during warmup, alternates execution
 order and exchanges module positions for the second half. The pair
 count must be a multiple of four from 4 through 100. Read
-`wall.median_reduction_percent` and `thread_cpu.median_reduction_percent`
-for medians of paired reductions. Each `batches_ns` row contains the
+`wall.median_reduction_percent` for the median of paired reductions.
+The native path also reports `thread_cpu`. The VM reads a monotonic
+millisecond clock. The report records the clock unit in `clock_unit_ns`
+and converts both backends to nanoseconds. Each `batches_ns` row contains the
 baseline and current batch durations in that order. These measurements
 exclude building, scene setup, rasterization and presentation.
 

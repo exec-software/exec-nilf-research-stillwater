@@ -22,7 +22,7 @@ TERRAIN = ROOT / "code/terrain"
 LANDSCAPE = "landscape.hvb"
 
 
-class NativeTiming(unittest.TestCase):
+class MotionTiming(unittest.TestCase):
     def test_recover_order_across_both_layouts(self):
         report = summarize("10 20\n6 12\n12 24\n20 40\n", "18 36\n30 60\n40 80\n24 48\n", 4)
         self.assertEqual(report["thread_cpu"]["batches_ns"], [(10, 6), (20, 12), (30, 18), (40, 24)])
@@ -34,6 +34,17 @@ class NativeTiming(unittest.TestCase):
         for broken in ("", "1 2\n" * 3, "0 4\n" * 4, "1 2 3\n" * 4):
             with self.assertRaises(ValueError):
                 summarize(normal, broken, 4)
+
+    def test_vm_reports_wall_milliseconds_without_cpu_samples(self):
+        report = summarize("120\n60\n60\n120\n", "60\n120\n120\n60\n", 4, vm=True)
+        self.assertEqual(report["backend"], "vm")
+        self.assertEqual(report["clock_unit_ns"], 1_000_000)
+        self.assertNotIn("thread_cpu", report)
+        self.assertEqual(report["wall"]["batches_ns"], [(120_000_000, 60_000_000)] * 4)
+        self.assertEqual(report["wall"]["before_us"], 1000)
+        self.assertEqual(report["wall"]["median_reduction_percent"], 50)
+        with self.assertRaises(ValueError):
+            summarize("1 2\n" * 4, "3 4\n" * 4, 4, vm=True)
 
 
 class MotionOrigins(unittest.TestCase):
@@ -137,12 +148,22 @@ class MotionOrigins(unittest.TestCase):
             self.assertEqual(item["example_ids"], [n["id"] for n in nodes])
             self.assertEqual(nodes, sorted(nodes, key=lambda n: (-n["total"], n["id"])))
             self.assertEqual(item["total"], item["remainder"] + sum(n["total"] for n in nodes))
+            groups = item["operations"]
+            self.assertTrue(1 <= len(groups) <= 3)
+            self.assertEqual(item["total"], item["operation_remainder"] + sum(g["total"] for g in groups))
+            self.assertEqual(len(groups), len({(g["op"], g.get("operator")) for g in groups}))
+            self.assertGreaterEqual(groups[0]["total"], nodes[0]["total"])
+            for group in groups:
+                self.assertGreater(group["nodes"], 0)
+                self.assertEqual(group["mean"], group["total"] / report["frames"])
             for node in nodes:
                 self.assertGreater(node["total"], 0)
                 self.assertEqual(node["mean"], node["total"] / report["frames"])
                 location = maps[item["file"]].locate(item["function"], node["id"])
                 self.assertEqual((location["line"], location["helper"]), (item["line"], item["helper"]))
                 self.assertTrue(node["op"])
+        self.assertTrue(any(group["nodes"] > 1 for item in report["hotspots"]
+                            for group in item["operations"]))
         for key in row["example_ids"]:
             point = maps[row["file"]].locate("motion", key)
             self.assertEqual((point["path"], point["line"], point["helper"]),
