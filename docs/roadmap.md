@@ -11,6 +11,7 @@ Updated December 28, 2026.
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |
+| Motion and seed playback | [ADR 0012](adr/0012-lake-motion.md) covers the native animation, frame-paced VM playback and headless clip verifier. Five paused views match the original pixel grid. |
 | Hivemind SDK feedback | [ADR 0011](adr/0011-profiled-spans.md) records how exact literal edits and grouping profiles by function helped verify an eleven-pixel drawing loop. VM instructions fell by 12.38% at the default view. |
 | Named state | The `--state` check adds a Ny setting beside the Hivemind frame counter. It verifies that a new default preserves the running value, a type change is rejected and a repaired edit renders in the same VM. |
 | Shared authoring API | `tools/sculpt.py` uses the shared framework modules. The SDK traces 20 functions using `@fn` and four tests using `@test`. The assembler reports 24 graph bodies and 20 assertions. Graph arrays and coordinate tuples drive the lookout and flock, and a byte array holds the TGA header. |

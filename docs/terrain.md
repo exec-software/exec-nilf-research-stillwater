@@ -36,6 +36,30 @@ emits a JSON digest without a graphical dependency. To exercise the
 decoder and the resize, probe and error states, run
 `python3 -B tools/test_preview_ui.py` in a session with a display.
 
+### Play the seeds
+
+Click **Play seeds** or press Space with the landscape focused. The next
+seed follows the phone's **New scene** sequence. A typed seed or camera
+change gets its own render first. Each completed frame stays on screen
+for at least 750 ms before another request. Pausing lets an in-flight
+render finish. Typing, minimizing the window or a rejected edit pauses
+playback. Pinning and comparison work throughout the walk.
+
+Start the viewer with `--play` or collect a bounded sequence as JSON.
+
+```sh
+python3 -I tools/preview.py --headless --play --frames 3 --seed 37 --camera -42
+```
+
+Look for three `frame` records with one PID and generation, runs 1–3,
+seeds 37, 4568 and 9719, and camera −42. The headless walk advances
+immediately on completion. A competing source edit interrupts the walk
+so the log cannot silently mix two revisions. Each run replaces the live
+TGA. Add `--compare` to track changes against one saved reference.
+
+The live inspector renders a complete landscape per seed. Use the
+[native canvas](../mobile/readme.md) for motion within a landscape.
+
 ### Compare two frames
 
 Press **P** to keep the displayed frame, then change the controls or save

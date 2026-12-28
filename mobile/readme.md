@@ -6,14 +6,19 @@ The phone draws the scene locally. The APK includes native code for
 Hivemind, Ny and Matrix. It requests no Android permissions. The only
 picture packaged as an asset is the launcher mark.
 
+* **Play** sets the boat, flock and lake in motion. **Pause** freezes the
+  current frame. The thin bar shows the time until the next scene.
+* **Cycle seeds** advances every 2.5 seconds of playback. Turn it off to
+  keep the same shoreline while the water moves.
 * **New scene** steps through 10,000 seeds and keeps the camera position.
 * **Drag** across the landscape to pan. The marker previews the position.
   Lift your finger to render. The arrows move by 24 pixels.
 * **Tap** the art to fill the canvas. Tap again to bring the controls back.
 * **Reset view** returns to seed 37 and camera 0.
 
-The current seed and camera survive a restart. Both the six-byte setting
-and the 512 × 288 working PNG stay in app-private storage. The image fills
+Manual scene changes pause playback. Hiding the app pauses it too.
+The current seed and camera survive a restart. The six-byte setting,
+original 512 × 288 still and background PNG stay in app-private storage. The image fills
 its viewport with square pixels, cropping the edges to fit. The landscape
 opens in landscape orientation on phones.
 
@@ -67,7 +72,16 @@ device=SERIAL
 
 The debug APK supports arm64-v8a and x86_64, starting at API 29.
 Use `--abi arm64-v8a` for a smaller phone build, `--release` for an unsigned
-APK or `--target desktop` for the same touch canvas on Linux. The native
+APK or `--target desktop` for the same touch canvas on Linux. Run the
+desktop build with these commands from the repository root.
+
+```sh
+python3 tools/build_mobile.py --target desktop
+(cd mobile/build/desktop/stillwater && ./stillwater)
+```
+
+On the canvas, **P** toggles playback, **C** switches seed cycling,
+Space advances one scene and the arrow keys pan. The native
 Android build needs a rebuild for source changes. Live graph edits and VM
 sessions are available through the desktop tools.
 
@@ -82,9 +96,23 @@ python3 tools/verify_android.py --device emulator-5554
 ```
 
 The check requires an emulator and targets only that serial. It checks the
-displayed pixels, private PNG, taps, swipes, full screen and saved settings.
+displayed pixels, private PNG, taps, swipes, full screen, saved settings,
+automatic seed changes, pause, fixed-seed motion and background behavior.
 It backgrounds and force-stops Stillwater to verify a cold restart, then
 leaves the default scene selected.
+
+## Check motion or make a clip
+
+The staged host SDK can exercise the same animation without an Android
+device. Run `python3 -I tools/verify_motion.py` to compare five views with
+the original renderer and check 300 ticks of foreground occlusion, clipping
+and repeatability. The optional GIF export uses Pillow. Choose a new path.
+
+```sh
+python3 tools/verify_motion.py --gif lake.gif
+```
+
+The 7.5-second loop samples every second tick across the first three seeds.
 
 ## How the frame reaches the screen
 
@@ -93,6 +121,9 @@ desktop entry point and [landscape.hvb](../code/terrain/landscape.hvb).
 The [Ny host](src/main.ny) gives Hivemind reusable pixel and elevation
 buffers. Hivemind calls the original Ny and Matrix terrain functions,
 including both inline graphs. The [PNG writer](src/raster.ny) adapts
-the RGB buffer to the kit's pixel-art loader. It reuses the output buffer
-and only writes a new frame after an input change. While idle, the canvas
-waits for events.
+the RGB buffer to the kit's pixel-art loader. Each new landscape supplies
+a cached background, a foreground mask and a still for comparison. At
+24 ticks per second Hivemind returns visible horizontal runs for the
+flock, sailboat and reflected light. Ny draws those runs over the cached
+background. The moving objects pass behind the pines. No animation tick
+within a seed writes a PNG. While paused the canvas waits for events.
