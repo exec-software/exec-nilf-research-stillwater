@@ -101,12 +101,12 @@ and interpreter time fell 2.96% in paired Linux measurements.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/6a579e69ffdfa8ee10a43d03f39f016b6d4781db/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/568f39394ded802939e19c5826c8371b767832e1/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/6a579e69ffdfa8ee10a43d03f39f016b6d4781db/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/568f39394ded802939e19c5826c8371b767832e1/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -125,7 +125,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 6a579e69ffdfa8ee10a43d03f39f016b6d4781db
+  git -C ../exec-nilf checkout --detach 568f39394ded802939e19c5826c8371b767832e1
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -168,6 +168,29 @@ Open `artifacts/stillwater.tga` to see a 1024 × 576 image. The arguments
 after the filename control the seed, horizontal camera position and pixel
 scale. Try `615 -42 1` for a different view at 512 × 288. The
 [renderer guide](docs/terrain.md) lists the ranges and output format.
+
+## Walk the trail in a scratchpad
+
+Try the same small program in [Ny](tools/scratch/step.ny),
+[Matrix](tools/scratch/step.matrix) or [Hivemind](tools/scratch/step.py).
+Each one calls the real terrain modules. The renderer keeps its explicit
+`main`. The scratchpads start at the first stone step and move one grid
+cell east on every run.
+
+With the staged SDK on a POSIX host, run any of these from the project root.
+
+```sh
+python3 -I tools/walk.py ny
+python3 -I tools/walk.py matrix --steps 5
+python3 -I tools/walk.py hive --move-trail
+```
+
+Each line reports the VM process, generation, run, raw ridge height,
+distance from the trail and distance one cell east. Use `--move-trail`
+with any language to shift the path two cells east just before step
+three. The distance then reads `0, 8, 0` instead of `0, 8, 16`.
+The inline graph changes in memory. The VM retains the walker's position
+and the files on disk stay unchanged. See [ADR 0021](docs/adr/0021-terrain-scratchpads.md).
 
 ## Edit the landscape
 

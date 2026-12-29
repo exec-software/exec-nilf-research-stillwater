@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/282a777bcb6f1f65160e8dc3c0579a07d8d17ce6)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/895e93c876a529c3e79230ad2a843fbc3fa44f50)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -67,6 +67,29 @@ The graph preserves those identities. A client can ask who uses a value,
 read a compact slice of a live frame, or insert a computation on one
 input without reconstructing the surrounding source. The on-disk file
 contains data and operations. The Python API is one optional producer.
+
+## Try a scratchpad
+
+Keep an explicit entry for the renderer. For a probe, put operations at
+file scope in [Ny](../tools/scratch/step.ny) or [Matrix](../tools/scratch/step.matrix).
+The [Hivemind probe](../tools/scratch/step.py) passes imports and named
+state to `scratchpad`. Use `bytes(pad)` for a file or give the completed
+pad directly to `LiveBuffer`. The wire graph has an ordinary `main`.
+
+```python
+from hive import scratchpad, show, state
+
+u = state("u", "i32", 168)
+with scratchpad(u) as pad:
+    show(u.v)
+    u.v = u.v + 8
+```
+
+In one live buffer, `live.wait()` completes the run that prints 168.
+`live.vm.rerun()` prints 176. A compatible edit preserves `u`. Freezing
+the source and starting a new VM starts the walk at 168 again. Try
+`python3 -I tools/walk.py hive --move-trail` from the Stillwater root
+to see the measured terrain change on the third step.
 
 ## Author a function
 
