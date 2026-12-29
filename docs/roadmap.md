@@ -12,6 +12,7 @@ Updated December 28, 2026.
 | Live output | [ADR 0022](adr/0022-live-probe-output.md) compares three live VMs one step at a time. All 384 samples matched across two 64-step walks, including a path edit at step three. |
 | Replay and profiling | [ADR 0023](adr/0023-replay-trail.md) pairs 64 positions on both sides of a path edit. Reusing Hivemind graph values saved 15 VM instructions per sample and 24 bytes of source. |
 | Instruction costs | [ADR 0024](adr/0024-instruction-costs.md) accounts for each file on both sides of the edit. The compiler saved 43 instructions per sample in every language and 8.45% across 120 animation ticks. |
+| Debugger comparison | [ADR 0025](adr/0025-probe-replay.md) replays 34 graph operations in each generation and compares every visible input with a saved report. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

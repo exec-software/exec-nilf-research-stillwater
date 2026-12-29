@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/a8473b4d44161105daadca38d22910988a903b2f/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/516a3c1c3df30ba719ae6ef1d17f09f59809d9a5/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/a8473b4d44161105daadca38d22910988a903b2f/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/516a3c1c3df30ba719ae6ef1d17f09f59809d9a5/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach a8473b4d44161105daadca38d22910988a903b2f
+  git -C ../exec-nilf checkout --detach 516a3c1c3df30ba719ae6ef1d17f09f59809d9a5
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -222,6 +222,28 @@ files and 264 outside a source file (`<vm>`). Look at `step.hvb`,
 `step.ny` and `step.matrix` for the difference. The Hivemind entry
 uses 47 instructions, while Ny and Matrix each use 23. The Hivemind
 graph keeps intermediate values available for inspection.
+
+### Check every graph probe
+
+The [probe checker](tools/check_probes.py) replays the same coordinate
+at each executed Hivemind operation, moves the trail and repeats the
+inspection in the same VM. It uses the profiler to find the stops.
+The default summary counts 34 probes and 90 visible values in each
+generation. The eastern distance changes from 16 to zero.
+
+```sh
+python3 -I tools/check_probes.py
+work="$(mktemp -d)"
+python3 -I tools/check_probes.py --details > "$work/reference.json"
+python3 -I tools/check_probes.py --probe-limit 11 --against "$work/reference.json"
+```
+
+Use `--against` after rebuilding the SDK to catch changes in graph
+identity, source locations or intermediate values. The comparison
+allows VM instruction counts and addresses to change. The checker
+asks for 32 nodes and edges per probe. Try `--probe-limit 10` to see
+the first incomplete return in `fold.hvb`. That operation has ten
+nodes and eleven edges. See [ADR 0025](docs/adr/0025-probe-replay.md).
 
 ## Edit the landscape
 
@@ -343,6 +365,8 @@ even on a machine without GTK or the NIL compiler.
 ```sh
 python3 -I tools/test_nil_paths.py
 python3 -I tools/sculpt.py --check
+python3 -I tools/test_scratch.py
+python3 -I tools/test_check_probes.py
 python3 -I tools/test_profile_motion.py
 python3 -I tools/test_stroke.py
 python3 -I tools/test_motion_colors.py

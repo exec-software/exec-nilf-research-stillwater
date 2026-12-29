@@ -42,13 +42,21 @@ def readings(event, step):
     return tuple(map(int, lines))
 
 
-def open_walk(sdk, name, *, profile=False):
+def open_walk(sdk, name, *, profile=False, probe_limit=None):
     from hive import LiveBuffer
 
     files = {key: (TERRAIN / key).read_bytes() for key in
              ("relief.ny", "erosion.matrix", "waves.ny", "contours.hvb", "fold.hvb", "trail.hvb")}
     files[name] = probe(name)
-    return LiveBuffer(name, files, sdk=sdk, stdout_limit=256, profile=profile)
+    # Ordinary walks can still compare counts against the previous SDK.
+    options = {}
+    if probe_limit is not None:
+        from inspect import signature
+        from hive import LiveSession
+        if "probe_limit" not in signature(LiveSession).parameters:
+            raise RuntimeError("Graph probe limits require the pinned NIL SDK. Check NIL_SDK.")
+        options["probe_limit"] = probe_limit
+    return LiveBuffer(name, files, sdk=sdk, stdout_limit=256, profile=profile, **options)
 
 
 def shift(live):
