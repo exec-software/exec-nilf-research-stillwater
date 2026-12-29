@@ -366,6 +366,11 @@ only `y` through addition 8 and subtraction 9, then identifies call
 [ADR 0032](docs/adr/0032-calculated-row.md) and
 [the SDK example](research/sdk.md#trace-a-calculated-row).
 
+Run `python3 -I tools/verify_motion.py --arithmetic` for an independent
+native check. It builds both graphs, stamps their visible strokes with
+the mobile rasterizer and checks that the fleck moved from `(378, 170)`
+to `(378, 171)`. Both adjacent ticks must match.
+
 ## Edit the landscape
 
 ```sh

@@ -22,12 +22,18 @@ Verify the operands and operators from the graph, require the
 helper to remain unchanged in both revisions and match the
 single changed operand to the edit at call 159 in `motion`.
 
+Use a separate native check to compare the command buffers after
+clipping and the final stamped pixels. Compile both temporary graphs
+into one program. Stage each independently and use the mobile
+rasterizer to test what changes on screen.
+
 ## Tradeoffs
 
 The temporary helper costs two additional graph operations per
-stroke and the debugger retains extra evidence. The shipping
-renderer keeps its original graph. This fixture checks one
-integer expression over bounded coordinates. It cannot establish
+stroke and the debugger retains extra evidence. The native check
+adds a separate compile and requires the fixed seed and camera.
+The shipping renderer keeps its original graph. This fixture checks
+one integer expression over bounded coordinates. It cannot establish
 how another expression behaves on overflow or with missing values.
 
 ## Verification
@@ -39,4 +45,8 @@ through nodes 5, 8 and 9 of `forward_stroke` and the rewire from
 80 to 570 in `motion`. Parameter 6, the width, must be absent from
 the changed operands. The same VM must match all 1,261 visits after
 restoration.
+
+Run `python3 -I tools/verify_motion.py --arithmetic`. Expect only
+one changed visible command at tick 3 and a single pixel of the same
+color moving down one row at x=378. Compare ticks 2 and 4 as controls.
 See [the SDK example](../../research/sdk.md#trace-a-calculated-row).

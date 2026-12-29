@@ -366,6 +366,17 @@ On visit 293 of frame two the width stayed at 1, the row went from
 in `operands`. The checker verifies the expression directly against
 the helper graph and requires the same helper in both revisions.
 
+To check what reaches the screen, run
+`python3 -I tools/verify_motion.py --arithmetic`. It compiles the
+original and edited graphs into one native program and gives each
+its own stage, mask and drawing buffer. At tick 3 the drawing change
+is command 167 of 277. The live probe counted 413 visits including
+strokes rejected before drawing, which explains the different
+ordinal. The [pixel check](../tools/motion_pixel.ny) stamps both
+buffers with the mobile rasterizer. It requires the same color to
+move from `(378, 170)` to `(378, 171)`, every other pixel to match
+and identical stroke lists on ticks 2 and 4.
+
 ## Author a function
 
 From Stillwater, follow the [Djinn build](../readme.md#build-the-toolchain)

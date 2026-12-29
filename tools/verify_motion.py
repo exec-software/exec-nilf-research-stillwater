@@ -67,6 +67,26 @@ def stage_scenes(work, previous, current):
     (work / "landscape.hvb").write_bytes(current)
 
 
+def check_pixel(sdk, work):
+    """Compile both sides of the calculated-row fixture and compare the raster."""
+    sys.path.insert(0, str(hive_path(sdk)))
+    from check_motion import FORWARD, LANDSCAPE, _nested_scene, move_fleck
+    from hive import Source
+
+    tools = host_bin(sdk)
+    stdlib = sdk / "nilstd" if tools == sdk else sdk / "nilstd/src"
+    terrain = ROOT / "code/terrain"
+    data = _nested_scene((terrain / LANDSCAPE).read_bytes(), terrain, sdk, stdlib, arithmetic=True)
+    path = work / LANDSCAPE
+    path.write_bytes(data)
+    scene = Source(path, assembler=tools / "nilassembler", compiler=tools / "nilcompiler",
+                   includes=(stdlib, terrain))
+    moved = move_fleck(scene, all_visits=True, target_name=FORWARD)
+    stage_scenes(work, data, bytes(moved))
+    program = build(sdk, work, "motion_pixel")
+    subprocess.run([program], cwd=work, check=True, timeout=120)
+
+
 def compare(sdk, work):
     program = build(sdk, work, "motion_compare")
 
@@ -108,13 +128,20 @@ def main():
     parser.add_argument("--baseline", type=Path, metavar="PATH",
                         help="also compile and run a trusted prior landscape.hvb for five full loops")
     parser.add_argument("--flecks", type=int, help="set 0 to 339 water flecks in both temporary scenes")
+    parser.add_argument("--arithmetic", action="store_true",
+                        help="verify the calculated-row edit against native pixels and adjacent ticks")
     args = parser.parse_args()
+    if args.arithmetic and (args.baseline or args.gif or args.flecks is not None):
+        parser.error("--arithmetic uses a fixed scene and cannot be combined with --baseline, --gif or --flecks")
     if args.flecks is not None and not 0 <= args.flecks < 340:
         parser.error("--flecks must be between 0 and 339")
     sdk = sdk_root()
     try:
         with tempfile.TemporaryDirectory(prefix="stillwater-motion-") as folder:
             work = Path(folder)
+            if args.arithmetic:
+                check_pixel(sdk, work)
+                return
             if args.baseline or args.flecks is not None:
                 stage_baseline(sdk, work, args.baseline, flecks=args.flecks)
             program = build(sdk, work, "motion_check")
