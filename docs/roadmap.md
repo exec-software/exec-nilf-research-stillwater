@@ -17,6 +17,7 @@ Updated December 28, 2026.
 | Source line checks | [ADR 0027](adr/0027-line-regression.md) checks eight locals and the cursor across all three callers and detects a hidden ridge edit in one live VM. |
 | Animation traces | [ADR 0028](adr/0028-motion-trace.md) locates a one-pixel change at the third stroke of the second measured frame and verifies the restored animation. |
 | All water strokes | [ADR 0029](adr/0029-all-water-strokes.md) compares 1,261 visits per revision, locates one changed input at frame two, hit 293, and matches every visit after restore. |
+| Stroke caller | [ADR 0030](adr/0030-stroke-caller.md) follows the changed row through call 159 in `motion` and checks the rewired argument against both source snapshots. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

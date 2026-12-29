@@ -60,7 +60,30 @@ def _check_visits(before, edited, restored, row, details):
     return result
 
 
-def check(*, details=False, all_visits=False):
+def _verify_explanation(explanation, scene, candidate, row, target):
+    """Check the VM's observed caller against the two in-memory sources."""
+    # Identify the edited call independently of the SDK's visit evidence.
+    delta = scene.diff(candidate)
+    calls = [change for change in delta["changes"] if change["function"] == "motion"
+             and change["before"] and change["before"].get("target") == "stroke"]
+    if delta["truncated"] or len(calls) != 1:
+        raise RuntimeError("Expected one edited call to stroke")
+    call, = calls
+    slot = row - 1  # Parameter IDs start at one and call slots start at zero.
+    before = call["before"]["inputs"][slot]
+    after = call["after"]["inputs"][slot]
+    producer = candidate.node("motion", after)
+    if producer.get("operator") != "+" or producer["inputs"][0] != before:
+        raise RuntimeError("Expected the edited call to add the offset to the original row")
+    argument = dict(slot=slot, before=before, after=after, kind="rewired",
+                    op=producer["op"], operator=producer["operator"])
+    origin = dict(id=row, op="param", path=[row, target], argument=argument)
+    caller = dict(file=LANDSCAPE, function="motion", id=call["id"])
+    if explanation != dict(status="traced", caller=caller, origins=[origin]):
+        raise RuntimeError("The observed stroke caller or argument differs from the edit")
+
+
+def check(*, details=False, all_visits=False, explain=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -68,9 +91,15 @@ def check(*, details=False, all_visits=False):
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    all_visits = all_visits or explain
     if all_visits:
         from hive import capture_visits, compare_visits
     options = dict(probe_stream=True) if all_visits else dict(probe_hits=8)
+    if explain:
+        from hive import LiveSession
+        if not hasattr(LiveSession, "probe_caller"):
+            raise RuntimeError("Caller tracing requires the pinned NIL SDK. Check NIL_SDK.")
+        options["probe_caller"] = True
     with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
                     stdout_limit=256, **options) as live:
         initial = live.wait(timeout=360)
@@ -83,22 +112,32 @@ def check(*, details=False, all_visits=False):
 
         def capture(reference=None):
             if all_visits and reference is not None:
-                return compare_visits(live.vm, reference, max_differences=1, details=details, timeout=120)
-            record = capture_visits if all_visits else capture_trace
-            return record(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
-                          frames=3, timeout=120)
+                report = compare_visits(live.vm, reference, max_differences=1, details=details, timeout=120)
+            else:
+                record = capture_visits if all_visits else capture_trace
+                report = record(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
+                                frames=3, timeout=120)
+            if live.vm.run != 4:
+                raise RuntimeError("Expected one warmup and three animation ticks per revision")
+            return report
 
         # Run one prepares the scene after each revision. Warm runs 2, 3
         # and 4 use the same animation ticks in all three recordings.
         before = capture()
-        live.push(LANDSCAPE, move_fleck(scene, all_visits=all_visits), timeout=360)
+        candidate = move_fleck(scene, all_visits=all_visits)
+        live.push(LANDSCAPE, candidate, timeout=360)
         edited = capture(before)
         live.restore(initial["generation"], timeout=360)
         restored = capture(before)
         if live.vm.pid != initial["pid"]:
             raise RuntimeError("The VM changed while the animation was running")
         if all_visits:
-            return _check_visits(before, edited, restored, row, details)
+            result = _check_visits(before, edited, restored, row, details)
+            if explain:
+                explanation = edited["differences"][0].get("explanation")
+                _verify_explanation(explanation, scene, candidate, row, node["id"])
+                result["change"]["explanation"] = explanation
+            return result
         compare_probes(restored, before)
         try:
             compare_probes(edited, before)
@@ -124,11 +163,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all-visits", action="store_true",
                         help="move a late fleck and compare every visit to the stroke operation")
+    parser.add_argument("--explain", action="store_true",
+                        help="trace the changed row to its caller and verify the edit (implies --all-visits)")
     parser.add_argument("--details", action="store_true",
                         help="include the changed row with --all-visits, otherwise all three sampled traces")
     args = parser.parse_args()
     try:
-        print(json.dumps(check(details=args.details, all_visits=args.all_visits), sort_keys=True))
+        print(json.dumps(check(**vars(args)), sort_keys=True))
     except ImportError:
         parser.exit(1, "check_motion: Repeated probes require the pinned NIL SDK. Check NIL_SDK.\n")
     except (KeyError, OSError, RuntimeError, ValueError) as error:
