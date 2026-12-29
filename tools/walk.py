@@ -42,20 +42,27 @@ def readings(event, step):
     return tuple(map(int, lines))
 
 
-def walk(sdk, name, steps, move_trail=False):
+def open_walk(sdk, name, *, profile=False):
     from hive import LiveBuffer
 
     files = {key: (TERRAIN / key).read_bytes() for key in
              ("relief.ny", "erosion.matrix", "waves.ny", "contours.hvb", "fold.hvb", "trail.hvb")}
     files[name] = probe(name)
-    with LiveBuffer(name, files, sdk=sdk, stdout_limit=256) as live:
+    return LiveBuffer(name, files, sdk=sdk, stdout_limit=256, profile=profile)
+
+
+def shift(live):
+    trail = live.source("trail.hvb").edit_literal("centerline", 164, 180)
+    return live.push("trail.hvb", trail, timeout=30)
+
+
+def walk(sdk, name, steps, move_trail=False):
+    with open_walk(sdk, name) as live:
         for step in range(1, steps + 1):
             if step == 1:
                 event = live.wait(timeout=30)
             elif move_trail and step == 3:
-                # Move the centerline east by two cells to meet the probe.
-                trail = live.source("trail.hvb").edit_literal("centerline", 164, 180)
-                event = live.push("trail.hvb", trail, timeout=30)
+                event = shift(live)
             else:
                 event = live.vm.rerun(timeout=30)
             ridge, distance, east = readings(event, step)
@@ -63,11 +70,56 @@ def walk(sdk, name, steps, move_trail=False):
                        run=event["run"], ridge=ridge, distance=distance, east=east)
 
 
-def compare(sdk, steps, move_trail=False):
+def paired_walk(sdk, name, steps):
+    """Measure the same cells before and after moving the inline path."""
+    with open_walk(sdk, name, profile="counts") as live:
+        vm = live.vm
+        readings(live.wait(timeout=30), "startup")
+        mark = vm.checkpoint("u", timeout=30)
+        start = mark["u"]
+
+        def sample(event, step, generation):
+            ridge, distance, east = readings(event, step)
+            expected = (mark.pid, generation, step + 1)
+            if (event["pid"], event["generation"], event["run"]) != expected:
+                raise RuntimeError(f"Unpaired frame at step {step}, expected {expected}")
+            # The guest leaves its cursor one cell east of the sampled point.
+            cursor = vm.inspect_state("u", timeout=30)["u"]["value"]
+            if cursor != start + 8 * step:
+                raise RuntimeError(f"Unexpected cursor {cursor} after step {step} in {name}")
+            return ridge, distance, east
+
+        baseline = [sample(vm.rerun(timeout=30), step, mark.generation)
+                    for step in range(1, steps + 1)]
+        # A successful edit runs once. Validate that frame but exclude it
+        # from the pairs, just as we excluded the first startup frame.
+        readings(shift(live), "reload")
+        for step, (ridge, distance, east) in enumerate(baseline, 1):
+            frame = vm.replay(mark, timeout=30) if step == 1 else vm.rerun(timeout=30)
+            height, moved, neighbor = sample(frame, step, mark.generation + 1)
+            if height != ridge:
+                raise RuntimeError(f"Trail edit changed ridge at step {step} in {name} from {ridge} to {height}")
+            # The original generation already finished the whole walk.
+            # Select the matching run explicitly, including for a single pair.
+            report = vm.profile_frames(frames=1, paired=True, end_run=frame["run"])
+            counts = dict(before=report["previous"]["metrics"]["instructions"]["max"],
+                          after=report["metrics"]["instructions"]["max"])
+            yield dict(step=step, pid=mark.pid, u=start + 8 * (step - 1),
+                       generations=(mark.generation, frame["generation"]), run=frame["run"],
+                       ridge=ridge, distance_before=distance, distance_after=moved,
+                       east_before=east, east_after=neighbor, instructions=counts)
+
+
+def compare(sdk, steps, move_trail=False, *, compare_trail=False):
     """Advance one VM per language and stop at the first unequal reading."""
+    if move_trail and compare_trail:
+        raise ValueError("choose either move_trail or compare_trail")
     with ExitStack() as stack:
-        walkers = {lang: stack.enter_context(closing(walk(sdk, name, steps, move_trail)))
-                   for lang, name in ENTRIES.items()}
+        walkers = {}
+        for lang, name in ENTRIES.items():
+            walker = (paired_walk(sdk, name, steps) if compare_trail
+                      else walk(sdk, name, steps, move_trail))
+            walkers[lang] = stack.enter_context(closing(walker))
         pids = None
         for step, rows in enumerate(zip(*walkers.values(), strict=True), start=1):
             sample = dict(zip(walkers, rows, strict=True))
@@ -76,8 +128,14 @@ def compare(sdk, steps, move_trail=False):
                 raise RuntimeError(f"VM identity changed at step {step} from {pids} to {current}")
             pids = current
             result = dict(step=step, pids=pids)
-            for field in ("generation", "run", "ridge", "distance", "east"):
+            for field in rows[0]:
+                if field in ("pid", "step"):
+                    continue
                 values = {lang: row[field] for lang, row in sample.items()}
+                if field == "instructions":
+                    # The frontends can lower the same computation differently.
+                    result[field] = values
+                    continue
                 if len(set(values.values())) != 1:
                     raise RuntimeError(f"Probe mismatch at step {step} in {field} {values}")
                 result[field] = rows[0][field]
@@ -89,7 +147,10 @@ if __name__ == "__main__":
     parser.add_argument("language", choices=(*ENTRIES, "all"),
                         help="choose one frontend or check all three at each step")
     parser.add_argument("--steps", type=int, default=3, help="number of samples, from 1 to 64")
-    parser.add_argument("--move-trail", action="store_true", help="edit the path in memory on step 3")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--move-trail", action="store_true", help="edit the path in memory on step 3")
+    mode.add_argument("--compare-trail", action="store_true",
+                      help="replay the same cells after an edit, starting one cell east of the first stone")
     args = parser.parse_args()
     if not 1 <= args.steps <= 64:
         parser.error("--steps must be between 1 and 64")
@@ -97,8 +158,12 @@ if __name__ == "__main__":
         parser.error("--move-trail needs at least three steps")
     sdk = sdk_root()
     sys.path.insert(0, str(hive_path(sdk)))
-    rows = (compare(sdk, args.steps, args.move_trail) if args.language == "all"
-            else walk(sdk, ENTRIES[args.language], args.steps, args.move_trail))
+    if args.language == "all":
+        rows = compare(sdk, args.steps, args.move_trail, compare_trail=args.compare_trail)
+    elif args.compare_trail:
+        rows = paired_walk(sdk, ENTRIES[args.language], args.steps)
+    else:
+        rows = walk(sdk, ENTRIES[args.language], args.steps, args.move_trail)
     try:
         with closing(rows):
             for row in rows:

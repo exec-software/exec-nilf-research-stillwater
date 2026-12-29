@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import hive_path, host_bin, sdk_root
-from walk import ENTRIES, TERRAIN, compare, probe, readings
+from walk import ENTRIES, TERRAIN, compare, paired_walk, probe, readings
 
 FIRST = [8, 0, 8]  # Raw ridge height, trail distance, distance one cell east.
 
@@ -53,6 +53,17 @@ class ProbeOutput(unittest.TestCase):
                 next(rows)
             self.assertEqual(closed, set(ENTRIES.values()))
 
+    def test_paired_divergence(self):
+        def shifted(sdk, name, steps):
+            yield dict(pid=name, step=1, distance_before=8,
+                       distance_after=9 if name == ENTRIES["hive"] else 8)
+
+        with patch("walk.paired_walk", shifted):
+            with self.assertRaisesRegex(RuntimeError, "step 1 in distance_after.*hive.*9"):
+                list(compare(None, 1, compare_trail=True))
+        with self.assertRaises(ValueError):
+            list(compare(None, 3, move_trail=True, compare_trail=True))
+
 
 class Scratchpads(unittest.TestCase):
     @classmethod
@@ -93,6 +104,32 @@ class Scratchpads(unittest.TestCase):
                 self.assertEqual([f["ridge"] for f in frames], [8, 10, 10, 9, 9])
                 self.assertEqual([f["distance"] for f in frames], distances)
                 self.assertEqual([f["east"] for f in frames], [d + 8 for d in distances])
+
+    @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
+    def test_replay_same_cells(self):
+        frames = list(compare(self.sdk, 5, compare_trail=True))
+        self.assertEqual(len(set(frames[0]["pids"].values())), 3)
+        self.assertEqual([f["ridge"] for f in frames], [10, 10, 9, 9, 7])
+        for step, row in enumerate(frames, 1):
+            self.assertEqual(row["pids"], frames[0]["pids"])
+            self.assertEqual(set(row["instructions"]), set(ENTRIES))
+            for counts in row["instructions"].values():
+                self.assertGreater(counts["before"], 0)
+                self.assertEqual(counts["before"], counts["after"])
+            self.assertEqual((row["step"], row["generations"], row["run"]), (step, (1, 2), step + 1))
+            u = 168 + step * 8
+            self.assertEqual(row["u"], u)
+            for side, axis in (("before", 168), ("after", 184)):
+                self.assertEqual(row["distance_" + side], abs(u - axis))
+                self.assertEqual(row["east_" + side], abs(u + 8 - axis))
+
+    @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
+    def test_detect_cursor_drift(self):
+        name = ENTRIES["ny"]
+        wrong = probe(name).replace(b"u = u + 8", b"u = u + 16")
+        with patch("walk.probe", return_value=wrong):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected cursor.*step 1"):
+                list(paired_walk(self.sdk, name, 1))
 
 
 if __name__ == "__main__":
