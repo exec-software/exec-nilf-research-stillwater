@@ -1,0 +1,52 @@
+# Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
+"""Compare the retained water strokes before, during and after a live edit."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nil_paths import ROOT, hive_path, sdk_root
+
+
+@unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
+class MotionTrace(unittest.TestCase):
+    def test_one_fleck_in_one_frame(self):
+        try:
+            sdk = sdk_root()
+            hive_path(sdk)
+        except SystemExit as error:
+            if os.environ.get("NIL_SDK"):
+                raise
+            raise unittest.SkipTest(str(error)) from error
+
+        result = subprocess.run([sys.executable, "-I", ROOT / "tools/check_motion.py", "--details"],
+                                env=dict(os.environ, NIL_SDK=str(sdk)), capture_output=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["generations"], [1, 2, 3])
+        self.assertEqual(report["target"], dict(file="landscape.hvb", function="stroke", id=8))
+        self.assertEqual(report["visits"], [429, 413, 419])
+        self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
+        self.assertIs(report["restored"], True)
+
+        def samples(trace):
+            frames = trace["frames"]
+            self.assertEqual([frame["probe_count"] for frame in frames], report["visits"])
+            self.assertEqual([len(frame["hits"]) for frame in frames], [8, 8, 8])
+            return [[hit["values"] for hit in frame["hits"]] for frame in frames]
+
+        original = samples(report["before"])
+        self.assertEqual(samples(report["restored_trace"]), original)
+        # All first hits and all visit counts are unchanged. Only the third
+        # retained stroke in the second frame moves down by one pixel.
+        self.assertEqual(original[1][2], {"3": 8, "5": 179})
+        original[1][2]["5"] = 180
+        self.assertEqual(samples(report["edited"]), original)
+
+
+if __name__ == "__main__":
+    unittest.main()
