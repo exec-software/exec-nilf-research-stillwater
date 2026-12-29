@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/25d91d25f3004f1ebb92e6d725706752119e95f3/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/4bad8d5a048a060d3a39681948e8375a0ec197a7/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/25d91d25f3004f1ebb92e6d725706752119e95f3/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/4bad8d5a048a060d3a39681948e8375a0ec197a7/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 25d91d25f3004f1ebb92e6d725706752119e95f3
+  git -C ../exec-nilf checkout --detach 4bad8d5a048a060d3a39681948e8375a0ec197a7
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -290,6 +290,28 @@ The callers agree on eight visible locals and advance `u` from 176 to
 the two selectors for all executed Ny and Matrix lines, including
 the caller's own lines. See [ADR 0027](docs/adr/0027-line-regression.md).
 
+### Find one moving pixel
+
+The [motion checker](tools/check_motion.py) follows the water strokes
+of three consecutive animation frames. It moves one fleck down by
+one pixel in memory, compares the same ticks and restores the original
+graph without restarting the VM.
+
+```sh
+python3 -I tools/check_motion.py
+```
+
+The difference appears at **frame 2, hit 3**. The `y` input to
+`stroke` changes from 179 to 180. Every first hit stays the same.
+The three frames visit the operation 429, 413 and 419 times. The
+checker counts all 1,261 visits and compares the first eight previews
+per frame. Restoring the graph matches all 24 previews.
+
+Add `--details` to inspect the three traces. They contain debugger
+values. See [ADR 0028](docs/adr/0028-motion-trace.md) for the sampling
+rule and [the SDK notes](research/sdk.md#trace-a-water-stroke) for the
+Python API.
+
 ## Edit the landscape
 
 ```sh
@@ -412,6 +434,7 @@ python3 -I tools/test_nil_paths.py
 python3 -I tools/sculpt.py --check
 python3 -I tools/test_scratch.py
 python3 -I tools/test_check_probes.py
+python3 -I tools/test_check_motion.py
 python3 -I tools/test_profile_motion.py
 python3 -I tools/test_stroke.py
 python3 -I tools/test_motion_colors.py

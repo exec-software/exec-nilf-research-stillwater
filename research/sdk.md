@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/50db46d9ef3904e74a5fe5a0dadd612a7d5eb12d)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/eb31fde7cb0991bb8f7dd95777cfffc06d62ce76)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -214,6 +214,34 @@ use paths relative to `tools/scratch`. A `ProbeMismatch` can identify
 a differing `local` as well as the site. The debugger samples the first
 hit per line and bounds aggregate previews. Checkpoint text uses hex
 bytes. Treat detailed line references as private guest data.
+
+### Trace a water stroke
+
+[The motion checker](../tools/check_motion.py) uses the same cooperative
+loop as the animation profiler. It starts a `LiveBuffer` with
+`profile="counts"`, `stdout_limit=256` and `probe_hits=8`. After the
+first boundary, the essential call is
+
+```python
+from hive import capture_trace
+
+trace = capture_trace(live.vm, source="landscape.hvb", probe=("stroke", 8),
+                      frames=3, timeout=120)
+second = trace["frames"][1]
+assert second["probe_count"] == 413
+assert second["hits"][2]["values"]["5"] == 179
+```
+
+The trace takes exactly three warm runs. The checker splices a change
+into the caller, waits for the new revision's first boundary and
+records the same three ticks. `compare_probes(edited, before)` raises
+`ProbeMismatch` with `frame=2`, `hit=3` and `local="5"`. The graph
+input is the `y` parameter. Restoring the first snapshot produces
+generation three in the same VM.
+
+The debugger counts repeated visits to the first matching instruction
+per run. The first eight previews cannot show a change confined to
+later stroke values. A change in the total visit count is still visible.
 
 ## Author a function
 
