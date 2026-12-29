@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/7adfc2e478fce17ce5820fefd830e99021c10629)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d10e3490967e11164618db87dfb4fd7963159d4d)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -173,6 +173,20 @@ for all executed sites. `--details` records the graph digests, source
 locations, values and file costs. Keep these reports private when
 working with sensitive data. `--against` names the first differing
 generation, field and site where available. See [ADR 0025](../docs/adr/0025-probe-replay.md).
+
+The [shared checker](../docs/adr/0026-framework-probe-regression.md)
+also works on a single parked session. Use `capture_probes(live.vm, mark,
+function="phase", require_all=True)` to select the eight stops in the
+fold graph. Compare this record with `compare_probes(current, saved)`.
+A `ProbeMismatch` identifies the generation, field and optional site.
+Each call to `capture_probes` executes one discovery run and one replay
+per site. Save the same inputs before each replay and use a workload
+whose external effects can safely repeat. The last probe stays selected.
+
+The [command-line example](../readme.md#check-every-graph-probe)
+uses `nilprofile --regress`. Its single-run reference includes the
+schema and exit status. The application wrapper retains its own
+two-generation envelope for previously saved terrain checks.
 
 ## Author a function
 

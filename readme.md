@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/516a3c1c3df30ba719ae6ef1d17f09f59809d9a5/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/3de69ff8d284d986fbd8b6a208d921383cac47a3/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/516a3c1c3df30ba719ae6ef1d17f09f59809d9a5/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/3de69ff8d284d986fbd8b6a208d921383cac47a3/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 516a3c1c3df30ba719ae6ef1d17f09f59809d9a5
+  git -C ../exec-nilf checkout --detach 3de69ff8d284d986fbd8b6a208d921383cac47a3
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -244,6 +244,23 @@ allows VM instruction counts and addresses to change. The checker
 asks for 32 nodes and edges per probe. Try `--probe-limit 10` to see
 the first incomplete return in `fold.hvb`. That operation has ten
 nodes and eleven edges. See [ADR 0025](docs/adr/0025-probe-replay.md).
+
+The [SDK checker](docs/adr/0026-framework-probe-regression.md) can
+also compare different callers. Save the inputs to `phase` from the Ny
+scratchpad, then check them from Matrix.
+
+```sh
+work="$(mktemp -d)"
+"$NIL_SDK/nilprofile" --regress tools/scratch/step.ny -I code/terrain \
+  --state u --function phase --require-all --save "$work/phase.json"
+"$NIL_SDK/nilprofile" --regress tools/scratch/step.matrix -I code/terrain \
+  --state u --function phase --require-all --against "$work/phase.json"
+```
+
+Both callers reach eight stops with 32 visible inputs. The
+[test](tools/test_check_probes.py) compares the Hivemind entry against
+the same Ny reference. Keep detailed reports private. These runs
+repeat guest effects and reset only the walker coordinate.
 
 ## Edit the landscape
 
