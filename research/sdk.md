@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/895e93c876a529c3e79230ad2a843fbc3fa44f50)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/3de688eaa0330d94fed04bf43e468ffc4aa3bc06)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -90,6 +90,15 @@ In one live buffer, `live.wait()` completes the run that prints 168.
 the source and starting a new VM starts the walk at 168 again. Try
 `python3 -I tools/walk.py hive --move-trail` from the Stillwater root
 to see the measured terrain change on the third step.
+
+Pass `stdout_limit=256` to `LiveBuffer` or `LiveSession` to capture
+the guest's first 256 stdout bytes at every live boundary. A completed
+`frame = live.wait()` or `frame = live.vm.rerun()` includes `stdout`
+as bytes, `stdout_bytes` as the full count and `stdout_truncated` as a
+flag. [The walk](../tools/walk.py) rejects truncated output and requires
+three integer lines. `python3 -I tools/walk.py all --move-trail` compares
+the same step in each language before printing it. Use `stdout=` instead
+when the application needs an uninterrupted stream.
 
 ## Author a function
 
