@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d10e3490967e11164618db87dfb4fd7963159d4d)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/50db46d9ef3904e74a5fe5a0dadd612a7d5eb12d)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -187,6 +187,33 @@ The [command-line example](../readme.md#check-every-graph-probe)
 uses `nilprofile --regress`. Its single-run reference includes the
 schema and exit status. The application wrapper retains its own
 two-generation envelope for previously saved terrain checks.
+
+### Replay Ny and Matrix locals
+
+Use `capture_lines` with a parked VM to inspect both languages from
+one Hivemind entry. From the Stillwater root with `NIL_SDK` and
+`PYTHONPATH` set, run the following in Python.
+
+```python
+from hive import capture_lines, compare_probes
+from tools.walk import open_walk, sdk_root
+
+with open_walk(sdk_root(), "step.hvb", profile="counts") as live:
+    live.wait()
+    mark = live.vm.checkpoint("u")
+    stops = [("relief.ny", 20), ("erosion.matrix", 17)]
+    before = capture_lines(live.vm, mark, lines=stops)
+    assert before["matching_probes"]["relief.ny:20"]["locals"]["east"] == -38
+    assert before["state"]["u"]["after"] == 184
+    compare_probes(capture_lines(live.vm, mark, lines=stops), before)
+```
+
+`open_walk` keeps all sources next to the entry in a private buffer.
+The [file-based commands](../readme.md#catch-a-change-that-leaves-the-landscape-unchanged)
+use paths relative to `tools/scratch`. A `ProbeMismatch` can identify
+a differing `local` as well as the site. The debugger samples the first
+hit per line and bounds aggregate previews. Checkpoint text uses hex
+bytes. Treat detailed line references as private guest data.
 
 ## Author a function
 
