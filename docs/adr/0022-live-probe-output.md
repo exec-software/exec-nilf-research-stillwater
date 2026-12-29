@@ -11,7 +11,7 @@ when a probe starts printing more information.
 
 ## Decision
 
-Use [NIL-0242](https://github.com/exec-software/exec-nilf/blob/c21e977eb9b771332fb188208c7d9c7e66672aa5/docs/design/NIL-0242-live-stdout.md)
+Use [NIL-0242](https://github.com/exec-software/exec-nilf/blob/af694c225f9f7e4e212a14305d2d9681321f61d8/docs/design/NIL-0242-live-stdout.md)
 with `stdout_limit=256`. Check the exit status, total byte count and
 truncation flag before accepting three signed decimal readings. Request
 `all` to run one [scratchpad](0021-terrain-scratchpads.md) per language
