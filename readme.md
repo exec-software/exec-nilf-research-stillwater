@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/7067d0076f9cec4e680ba671dcceb23ddb1d4bde/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/7067d0076f9cec4e680ba671dcceb23ddb1d4bde/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 7067d0076f9cec4e680ba671dcceb23ddb1d4bde
+  git -C ../exec-nilf checkout --detach eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -336,6 +336,21 @@ original row. Inside `stroke`, parameter 5 carries that row into
 node 8. The checker verifies the path against both in-memory graphs.
 Add `--details` to see the new row. See [ADR 0030](docs/adr/0030-stroke-caller.md)
 and the [SDK walkthrough](research/sdk.md#trace-the-stroke-caller).
+
+### Follow the row through a helper
+
+```sh
+python3 -I tools/check_motion.py --nested --details
+```
+
+This version routes all 40 drawing calls through one temporary
+helper. Every visit now reaches `stroke` from **call 8 in
+`forward_stroke`**. That call just passes the row along. Follow
+`upstream` in the report to find which of the 40 calls supplied
+the new row. The checker still finds call 159 in `motion` on the
+same visit and verifies the restored animation in the same VM.
+The helper lives only in the test scene. See [ADR 0031](docs/adr/0031-forwarded-stroke.md)
+and the [SDK example](research/sdk.md#follow-a-forwarded-row).
 
 ## Edit the landscape
 

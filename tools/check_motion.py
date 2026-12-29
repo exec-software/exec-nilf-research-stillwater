@@ -5,21 +5,47 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nil_paths import ROOT
+from nil_paths import ROOT, host_bin
 
 LANDSCAPE = "landscape.hvb"
+FORWARD = "forward_stroke"
 
 
-def move_fleck(scene, *, all_visits=False):
+def _calls(scene, function, target):
+    return [row[0] for row in scene.listing(function)["nodes"] if row[1:] == ["call", target]]
+
+
+def _nested_scene(data, terrain, sdk, stdlib):
+    """Route the animation through one forwarding call in a private copy."""
+    from hive import Call, Source, call, fn, unit
+
+    @fn(name=FORWARD)
+    def forward(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
+        return call("stroke", out, land, at, x, y, width, color)
+
+    # Source needs a path for import resolution and group validation. Finish
+    # the edit before starting the VM so all three revisions share the wrapper.
+    with tempfile.TemporaryDirectory(prefix="nested stroke ") as folder:
+        path = Path(folder) / LANDSCAPE
+        path.write_bytes(unit(data, forward))
+        tools = host_bin(sdk)
+        scene = Source(path, assembler=tools / "nilassembler", compiler=tools / "nilcompiler",
+                       includes=(stdlib, terrain))
+        edits = {key: Call(FORWARD) for key in _calls(scene, "motion", "stroke")}
+        return bytes(scene.edit("motion", edits))
+
+
+def move_fleck(scene, *, all_visits=False, target_name="stroke"):
     """Shift one sunlit or open-water fleck on tick three."""
     limit, = scene.literal_ids("motion", 340)
     guard, = scene.users("motion", limit)
     index, bound = scene.node("motion", guard)["inputs"]
     if bound != limit or scene.node("motion", guard).get("operator") != ">=":
         raise ValueError("Expected the 340-fleck loop guard")
-    calls = [row[0] for row in scene.listing("motion")["nodes"] if row[1:] == ["call", "stroke"]]
+    calls = _calls(scene, "motion", target_name)
     if not calls:
         raise ValueError("Missing sunlit stroke")
     tick = scene.parameters("motion").index("tick") + 1
@@ -60,12 +86,12 @@ def _check_visits(before, edited, restored, row, details):
     return result
 
 
-def _verify_explanation(explanation, scene, candidate, row, target):
+def _verify_explanation(explanation, scene, candidate, row, target, target_name):
     """Check the VM's observed caller against the two in-memory sources."""
     # Identify the edited call independently of the SDK's visit evidence.
     delta = scene.diff(candidate)
     calls = [change for change in delta["changes"] if change["function"] == "motion"
-             and change["before"] and change["before"].get("target") == "stroke"]
+             and change["before"] and change["before"].get("target") == target_name]
     if delta["truncated"] or len(calls) != 1:
         raise RuntimeError("Expected one edited call to stroke")
     call, = calls
@@ -77,13 +103,21 @@ def _verify_explanation(explanation, scene, candidate, row, target):
         raise RuntimeError("Expected the edited call to add the offset to the original row")
     argument = dict(slot=slot, before=before, after=after, kind="rewired",
                     op=producer["op"], operator=producer["operator"])
-    origin = dict(id=row, op="param", path=[row, target], argument=argument)
     caller = dict(file=LANDSCAPE, function="motion", id=call["id"])
+    origin = dict(id=row, op="param", path=[row, target], argument=argument)
+    if target_name == FORWARD:
+        forwarding, = _calls(scene, FORWARD, "stroke")
+        source = scene.node(FORWARD, forwarding)["inputs"][slot]
+        if source != row or not scene.same_except(candidate, "motion"):
+            raise RuntimeError("Expected the same forwarded row in both revisions")
+        origin["upstream"] = [dict(caller=caller, argument=argument)]
+        origin["argument"] = dict(slot=slot, before=source, after=source, op="param", kind="same_source")
+        caller = dict(file=LANDSCAPE, function=FORWARD, id=forwarding)
     if explanation != dict(status="traced", caller=caller, origins=[origin]):
         raise RuntimeError("The observed stroke caller or argument differs from the edit")
 
 
-def check(*, details=False, all_visits=False, explain=False):
+def check(*, details=False, all_visits=False, explain=False, nested=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -91,6 +125,7 @@ def check(*, details=False, all_visits=False, explain=False):
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    explain = explain or nested
     all_visits = all_visits or explain
     if all_visits:
         from hive import capture_visits, compare_visits
@@ -100,6 +135,12 @@ def check(*, details=False, all_visits=False, explain=False):
         if not hasattr(LiveSession, "probe_caller"):
             raise RuntimeError("Caller tracing requires the pinned NIL SDK. Check NIL_SDK.")
         options["probe_caller"] = True
+    target_name = FORWARD if nested else "stroke"
+    if nested:
+        if not hasattr(LiveSession, "caller_depth"):
+            raise RuntimeError("Nested caller tracing requires the pinned NIL SDK. Check NIL_SDK.")
+        files[LANDSCAPE] = _nested_scene(files[LANDSCAPE], terrain, SDK, STDLIB)
+        options["caller_depth"] = 2
     with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
                     stdout_limit=256, **options) as live:
         initial = live.wait(timeout=360)
@@ -124,7 +165,7 @@ def check(*, details=False, all_visits=False, explain=False):
         # Run one prepares the scene after each revision. Warm runs 2, 3
         # and 4 use the same animation ticks in all three recordings.
         before = capture()
-        candidate = move_fleck(scene, all_visits=all_visits)
+        candidate = move_fleck(scene, all_visits=all_visits, target_name=target_name)
         live.push(LANDSCAPE, candidate, timeout=360)
         edited = capture(before)
         live.restore(initial["generation"], timeout=360)
@@ -135,7 +176,7 @@ def check(*, details=False, all_visits=False, explain=False):
             result = _check_visits(before, edited, restored, row, details)
             if explain:
                 explanation = edited["differences"][0].get("explanation")
-                _verify_explanation(explanation, scene, candidate, row, node["id"])
+                _verify_explanation(explanation, scene, candidate, row, node["id"], target_name)
                 result["change"]["explanation"] = explanation
             return result
         compare_probes(restored, before)
@@ -165,6 +206,8 @@ if __name__ == "__main__":
                         help="move a late fleck and compare every visit to the stroke operation")
     parser.add_argument("--explain", action="store_true",
                         help="trace the changed row to its caller and verify the edit (implies --all-visits)")
+    parser.add_argument("--nested", action="store_true",
+                        help="trace the row through a temporary forwarding function (implies --explain)")
     parser.add_argument("--details", action="store_true",
                         help="include the changed row with --all-visits, otherwise all three sampled traces")
     args = parser.parse_args()
