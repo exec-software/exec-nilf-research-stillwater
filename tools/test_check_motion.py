@@ -14,7 +14,7 @@ from nil_paths import ROOT, hive_path, sdk_root
 
 @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
 class MotionTrace(unittest.TestCase):
-    def test_one_fleck_in_one_frame(self):
+    def check_motion(self, *options):
         try:
             sdk = sdk_root()
             hive_path(sdk)
@@ -23,15 +23,27 @@ class MotionTrace(unittest.TestCase):
                 raise
             raise unittest.SkipTest(str(error)) from error
 
-        result = subprocess.run([sys.executable, "-I", ROOT / "tools/check_motion.py", "--details"],
+        result = subprocess.run([sys.executable, "-I", ROOT / "tools/check_motion.py", *options],
                                 env=dict(os.environ, NIL_SDK=str(sdk)), capture_output=True, timeout=600)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["generations"], [1, 2, 3])
         self.assertEqual(report["target"], dict(file="landscape.hvb", function="stroke", id=8))
         self.assertEqual(report["visits"], [429, 413, 419])
-        self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
         self.assertIs(report["restored"], True)
+        return report
+
+    def test_late_open_water_fleck(self):
+        report = self.check_motion("--all-visits", "--details")
+        self.assertEqual(report["compared"], 1261)
+        self.assertEqual(report["difference_count"], 1)
+        self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y", actual=171))
+        self.assertEqual(set(report), {"generations", "target", "visits", "compared",
+                                       "difference_count", "change", "restored"})
+
+    def test_one_fleck_in_one_frame(self):
+        report = self.check_motion("--details")
+        self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
 
         def samples(trace):
             frames = trace["frames"]

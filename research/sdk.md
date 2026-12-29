@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/eb31fde7cb0991bb8f7dd95777cfffc06d62ce76)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/20060c77cc0dff4ff64978a459e93e0ffa2a22dd)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -242,6 +242,36 @@ generation three in the same VM.
 The debugger counts repeated visits to the first matching instruction
 per run. The first eight previews cannot show a change confined to
 later stroke values. A change in the total visit count is still visible.
+
+### Compare every water stroke
+
+Run `python3 -I tools/check_motion.py --all-visits` to move a single
+open-water fleck in memory. Set `probe_stream=True` in place of
+`probe_hits=8` when opening the buffer. After the warmup, use the
+following calls with the scene and `move_fleck` helper from
+[the checker](../tools/check_motion.py).
+
+```python
+from hive import capture_visits, compare_visits
+
+reference = capture_visits(live.vm, source="landscape.hvb", probe=("stroke", 8),
+                           frames=3, timeout=120)
+live.push("landscape.hvb", move_fleck(scene, all_visits=True), timeout=360)
+edited = compare_visits(live.vm, reference, max_differences=1, details=True, timeout=120)
+assert edited["counts"] == [429, 413, 419]
+assert edited["difference_count"] == 1
+change, = edited["differences"]
+assert (change["frame"], change["hit"], change["actual"]) == (2, 293, {"5": 171})
+live.restore(reference["generation"], timeout=360)
+assert compare_visits(live.vm, reference, timeout=120)["matched"]
+```
+
+The reference holds fingerprints of visible inputs. Keep it private.
+The SDK compares each new visit by frame and position. With
+`max_differences=1` it counts every difference and keeps only the
+first. `details=True` includes current values for changed inputs,
+so the checker can show the new row without retaining the other
+1,260 observations.
 
 ## Author a function
 
