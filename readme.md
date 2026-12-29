@@ -97,16 +97,23 @@ the smallest saving of 6,919 instructions at tick 39. The average
 fell to 298,889 instructions. Native motion time fell another 12.40%
 and interpreter time fell 2.96% in paired Linux measurements.
 
+[Breaking down the walk by file](docs/adr/0024-instruction-costs.md)
+revealed a saving shared by all three languages. The compiler now skips
+integer conversions when the preceding operation already produced the
+required width and signedness. The same 120 warm ticks took 32,835,092
+VM instructions, down 8.45% from 35,866,627. All 90 exported animation
+frames matched the previous SDK byte for byte.
+
 ## Build the toolchain
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/a8473b4d44161105daadca38d22910988a903b2f/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/a8473b4d44161105daadca38d22910988a903b2f/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -125,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30
+  git -C ../exec-nilf checkout --detach a8473b4d44161105daadca38d22910988a903b2f
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -185,6 +192,7 @@ python3 -I tools/walk.py matrix --steps 5
 python3 -I tools/walk.py hive --move-trail
 python3 -I tools/walk.py all --steps 64 --move-trail
 python3 -I tools/walk.py all --steps 5 --compare-trail
+python3 -I tools/walk.py all --steps 3 --compare-trail --by-file
 ```
 
 Each line reports the VM process, generation, run, raw ridge height,
@@ -207,6 +215,13 @@ position in the same VM. At `u = 184` look for `distance_before` of
 16, `distance_after` of 0 and a ridge height of 10. Each JSON line
 includes the matched run and [instruction counts](docs/adr/0023-replay-trail.md)
 for both versions. The counts can differ between languages.
+
+Add `--by-file` to any walk to see the source of those costs. In the
+paired example, each language spends 591 instructions in the terrain
+files and 264 outside a source file (`<vm>`). Look at `step.hvb`,
+`step.ny` and `step.matrix` for the difference. The Hivemind entry
+uses 47 instructions, while Ny and Matrix each use 23. The Hivemind
+graph keeps intermediate values available for inspection.
 
 ## Edit the landscape
 

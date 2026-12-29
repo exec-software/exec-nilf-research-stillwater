@@ -225,7 +225,7 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 298,889 to 207,878 VM instructions. The largest
+the average fell from 273,626 to 191,281 VM instructions. The largest
 change was in `stroke`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
@@ -246,8 +246,8 @@ rankings. For each direction the listed totals plus `remainder` give
 when reconciling the two totals with the frame delta.
 
 The optional `focus` object explains one matched tick. In the example
-above, tick 45 fell from 295,926 to 205,748 instructions. `motion`
-saved 43,826, `stroke` saved 43,646 and unattributed work fell by
+above, tick 45 fell from 270,925 to 189,359 instructions. `stroke`
+saved 41,825, `motion` saved 37,035 and unattributed work fell by
 2,706. `changes` lists at most ten groups. Check `changed_groups` before
 summing the list. With `--by-origin`, the focus groups lines by helper.
 With `--by-target`, it compares calls. The whole-window report is unchanged.
@@ -276,13 +276,13 @@ the checked-in graphs byte for byte. Choose a fresh map directory.
 work="$(mktemp -d)"
 cp code/terrain/landscape.hvb "$work/before.hvb"
 python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
-PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 149 --origins "$work/maps/landscape.hvb.origins.json"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 153 --origins "$work/maps/landscape.hvb.origins.json"
 ```
 
 On this revision, the top line is the span writer inside `scan`.
-It costs 32,235 VM instructions per tick. The top three individual IDs
-are 149, 150 and 153. The command above follows the first subtraction
-back to the start of a visible run. The most expensive operation
+It costs 30,019 VM instructions per tick. The top three individual IDs
+are 153, 156 and 161. The command above follows the less-than comparison
+back to the span writer. The most expensive operation
 across the entire line is `break_if`. Its eight contributing IDs together
 cost 4,835 instructions per tick.
 Add `--slice up` to see the producers of that value.

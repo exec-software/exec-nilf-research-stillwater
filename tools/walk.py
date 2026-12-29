@@ -56,8 +56,21 @@ def shift(live):
     return live.push("trail.hvb", trail, timeout=30)
 
 
-def walk(sdk, name, steps, move_trail=False):
-    with open_walk(sdk, name) as live:
+def file_counts(view):
+    """Account for the complete selected run, including work without source."""
+    if "total" not in view or "remainder" not in view:
+        raise RuntimeError("File counts require the pinned NIL SDK with exact window totals")
+    if view["truncated"] or view["remainder"]:
+        raise RuntimeError("Incomplete file ranking for the terrain probe")
+    costs = {row["file"]: row["total"] for row in view["hotspots"]}
+    costs["<vm>"] = view["unattributed"]
+    if sum(costs.values()) != view["total"]:
+        raise RuntimeError("File counts disagree with the measured instruction total")
+    return costs
+
+
+def walk(sdk, name, steps, move_trail=False, *, by_file=False):
+    with open_walk(sdk, name, profile="counts" if by_file else False) as live:
         for step in range(1, steps + 1):
             if step == 1:
                 event = live.wait(timeout=30)
@@ -66,11 +79,15 @@ def walk(sdk, name, steps, move_trail=False):
             else:
                 event = live.vm.rerun(timeout=30)
             ridge, distance, east = readings(event, step)
-            yield dict(step=step, pid=event["pid"], generation=event["generation"],
+            row = dict(step=step, pid=event["pid"], generation=event["generation"],
                        run=event["run"], ridge=ridge, distance=distance, east=east)
+            if by_file:
+                view = live.vm.profile_frames(frames=1, group="file", limit=128, compare=False)
+                row.update(by_file=file_counts(view), instructions=view["total"])
+            yield row
 
 
-def paired_walk(sdk, name, steps):
+def paired_walk(sdk, name, steps, *, by_file=False):
     """Measure the same cells before and after moving the inline path."""
     with open_walk(sdk, name, profile="counts") as live:
         vm = live.vm
@@ -101,24 +118,29 @@ def paired_walk(sdk, name, steps):
                 raise RuntimeError(f"Trail edit changed ridge at step {step} in {name} from {ridge} to {height}")
             # The original generation already finished the whole walk.
             # Select the matching run explicitly, including for a single pair.
-            report = vm.profile_frames(frames=1, paired=True, end_run=frame["run"])
-            counts = dict(before=report["previous"]["metrics"]["instructions"]["max"],
-                          after=report["metrics"]["instructions"]["max"])
-            yield dict(step=step, pid=mark.pid, u=start + 8 * (step - 1),
+            report = vm.profile_frames(frames=1, paired=True, end_run=frame["run"],
+                                       group="file", limit=128 if by_file else 10)
+            # With one measured run, the previous SDK's maximum is exact too.
+            counts = {side: window.get("total", window["metrics"]["instructions"]["max"])
+                      for side, window in (("before", report["previous"]), ("after", report))}
+            row = dict(step=step, pid=mark.pid, u=start + 8 * (step - 1),
                        generations=(mark.generation, frame["generation"]), run=frame["run"],
                        ridge=ridge, distance_before=distance, distance_after=moved,
                        east_before=east, east_after=neighbor, instructions=counts)
+            if by_file:
+                row["by_file"] = dict(before=file_counts(report["previous"]), after=file_counts(report))
+            yield row
 
 
-def compare(sdk, steps, move_trail=False, *, compare_trail=False):
+def compare(sdk, steps, move_trail=False, *, compare_trail=False, by_file=False):
     """Advance one VM per language and stop at the first unequal reading."""
     if move_trail and compare_trail:
         raise ValueError("choose either move_trail or compare_trail")
     with ExitStack() as stack:
         walkers = {}
         for lang, name in ENTRIES.items():
-            walker = (paired_walk(sdk, name, steps) if compare_trail
-                      else walk(sdk, name, steps, move_trail))
+            walker = (paired_walk(sdk, name, steps, by_file=by_file) if compare_trail
+                      else walk(sdk, name, steps, move_trail, by_file=by_file))
             walkers[lang] = stack.enter_context(closing(walker))
         pids = None
         for step, rows in enumerate(zip(*walkers.values(), strict=True), start=1):
@@ -132,7 +154,7 @@ def compare(sdk, steps, move_trail=False, *, compare_trail=False):
                 if field in ("pid", "step"):
                     continue
                 values = {lang: row[field] for lang, row in sample.items()}
-                if field == "instructions":
+                if field in ("instructions", "by_file"):
                     # The frontends can lower the same computation differently.
                     result[field] = values
                     continue
@@ -147,6 +169,8 @@ if __name__ == "__main__":
     parser.add_argument("language", choices=(*ENTRIES, "all"),
                         help="choose one frontend or check all three at each step")
     parser.add_argument("--steps", type=int, default=3, help="number of samples, from 1 to 64")
+    parser.add_argument("--by-file", action="store_true",
+                        help="report VM instruction counts per source file and unattributed work")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--move-trail", action="store_true", help="edit the path in memory on step 3")
     mode.add_argument("--compare-trail", action="store_true",
@@ -159,11 +183,12 @@ if __name__ == "__main__":
     sdk = sdk_root()
     sys.path.insert(0, str(hive_path(sdk)))
     if args.language == "all":
-        rows = compare(sdk, args.steps, args.move_trail, compare_trail=args.compare_trail)
+        rows = compare(sdk, args.steps, args.move_trail, compare_trail=args.compare_trail,
+                       by_file=args.by_file)
     elif args.compare_trail:
-        rows = paired_walk(sdk, ENTRIES[args.language], args.steps)
+        rows = paired_walk(sdk, ENTRIES[args.language], args.steps, by_file=args.by_file)
     else:
-        rows = walk(sdk, ENTRIES[args.language], args.steps, args.move_trail)
+        rows = walk(sdk, ENTRIES[args.language], args.steps, args.move_trail, by_file=args.by_file)
     try:
         with closing(rows):
             for row in rows:

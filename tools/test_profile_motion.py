@@ -123,6 +123,9 @@ class MotionOrigins(unittest.TestCase):
         for generation, window in enumerate((report["previous"], report), 1):
             self.assertEqual((window["generation"], window["first_run"], window["last_run"]),
                              (generation, 2, 2))
+            self.assertEqual(window["total"], focus["before" if generation == 1 else "after"])
+            self.assertEqual(window["total"], window["remainder"] + window["unattributed"] +
+                             sum(row["total"] for row in window["hotspots"]))
         helpers = {row["helper"]: row for row in report["helper_changes"]
                    if row["file"] == LANDSCAPE and row["function"] == "motion"}
         self.assertGreater(helpers["previous_scatter"]["before"], 0)
