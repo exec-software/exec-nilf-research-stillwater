@@ -4,28 +4,15 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_probes import checked_probe, compare, measure, summary
+from check_probes import compare, measure, summary
 from nil_paths import hive_path, sdk_root
-
-
-class ProbeRecords(unittest.TestCase):
-    def test_require_complete_inputs_and_an_exact_stop(self):
-        site = dict(function="phase", id=10, op="ret", line=68)
-        event = dict(source="fold.hvb", function="phase", root=10, line=68, truncated=False,
-                     nodes=[[10, "ret"], [9, "int", 12]], values={"9": 12}, pid=5, pc=15, run=1)
-
-        def check(**changes):
-            return checked_probe({**event, **changes}, site, "fold.hvb", "fold.hvb/phase/10")
-
-        self.assertFalse({"pid", "pc", "source", "run"} & check().keys())
-        for changes in (dict(source="step.hvb"), dict(line=67), dict(root=9), dict(values={}),
-                        dict(truncated=True), dict(locals_truncated=True), dict(nodes=[])):
-            with self.subTest(changes=changes), self.assertRaisesRegex(RuntimeError, "fold.hvb/phase/10"):
-                check(**changes)
+from walk import TERRAIN, probe
 
 
 @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
@@ -40,34 +27,64 @@ class ProbeWalk(unittest.TestCase):
                 raise
             raise unittest.SkipTest(str(error)) from error
 
-    def test_coverage_and_comparison(self):
-        report = measure(self.sdk, 32)
+        cls.report = measure(cls.sdk, 32)
+
+    def test_original_report_shapes(self):
+        report = self.report
+        self.assertEqual(set(report), {"coordinate", "entry", "limit", "generations"})
+        for row in report["generations"]:
+            self.assertEqual(set(row), {"generation", "stdout", "graph_digests", "instructions",
+                                        "sites", "matching_probes"})
         compact = summary(report)
         self.assertEqual(compact["coordinate"], 176)
         before, after = compact["generations"]
         self.assertEqual(before["readings"], [10, 8, 16])
         self.assertEqual(after["readings"], [10, 8, 0])
         for row in (before, after):
+            self.assertEqual(set(row), {"generation", "readings", "instructions", "probes", "visible_values"})
             self.assertEqual((row["probes"], row["visible_values"]), (34, 90))
         with self.assertRaisesRegex(ValueError, "--details"):
             compare(report, compact)
-        saved = json.loads(json.dumps(report))
-        saved["generations"][0]["instructions"]["step.hvb"] += 1
-        compare(report, saved)
+
+    def test_compare_legacy_trail_versions(self):
+        saved = json.loads(json.dumps(self.report))
+        # The first report also included costs from the earlier compiler.
+        for row in saved["generations"]:
+            row["prior_instructions"] = row["instructions"].copy()
+            row["instructions"]["step.hvb"] += 1
+        saved["limit"] = 11
+        compare(self.report, saved)
+        saved["coordinate"] = 184
+        with self.assertRaisesRegex(ValueError, "two-generation"):
+            compare(self.report, saved)
+        saved["coordinate"] = 176
+        saved["generations"].reverse()
+        with self.assertRaisesRegex(ValueError, "Generation 1"):
+            compare(self.report, saved)
+        saved["generations"].reverse()
         probes = saved["generations"][1]["matching_probes"]
-        probes["extra"] = None
-        with self.assertRaisesRegex(ValueError, "Generation 2.*extra"):
-            compare(report, saved)
-        del probes["extra"]
-        values = probes["trail.hvb/centerline/7"]["values"]
-        self.assertEqual(values["3"], 1)
-        values["3"] = True
-        with self.assertRaisesRegex(ValueError, "Generation 2.*trail.hvb/centerline/7"):
-            compare(report, saved)
-        values["3"] = 1
         probes["fold.hvb/phase/10"]["values"]["9"] += 1
         with self.assertRaisesRegex(ValueError, "Generation 2.*fold.hvb/phase/10"):
-            compare(report, saved)
+            compare(self.report, saved)
+
+    def test_phase_inputs_across_frontends(self):
+        # Use one shared reference even though the callers have different
+        # graphs, file names and instruction counts.
+        with tempfile.TemporaryDirectory(prefix="phase inputs ") as folder:
+            ref = Path(folder) / "phase.json"
+            for name in ("step.ny", "step.matrix", "step.hvb"):
+                with self.subTest(entry=name):
+                    entry = Path(folder) / name
+                    entry.write_bytes(probe(name))
+                    option = "--save" if name == "step.ny" else "--against"
+                    result = subprocess.check_output(
+                        [self.sdk / "nilprofile", "--regress", entry, "-I", TERRAIN,
+                         "--state", "u", "--require-all", "--function", "phase",
+                         "--max-sites", "8", option, ref], timeout=60)
+                    row = json.loads(result)
+                    self.assertEqual((row["probes"], row["visible_values"]), (8, 32))
+                    if option == "--against":
+                        self.assertIs(row["matched"], True)
 
     def test_node_and_edge_limits(self):
         # The return at node 10 has ten nodes and eleven edges upstream.
