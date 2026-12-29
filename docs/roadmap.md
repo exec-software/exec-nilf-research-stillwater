@@ -14,6 +14,7 @@ Updated December 28, 2026.
 | Instruction costs | [ADR 0024](adr/0024-instruction-costs.md) accounts for each file on both sides of the edit. The compiler saved 43 instructions per sample in every language and 8.45% across 120 animation ticks. |
 | Debugger comparison | [ADR 0025](adr/0025-probe-replay.md) replays 34 graph operations in each generation and compares every visible input with a saved report. |
 | Shared regression checks | [ADR 0026](adr/0026-framework-probe-regression.md) uses the SDK checker and compares eight stops in `phase` across Ny, Matrix and Hivemind. |
+| Source line checks | [ADR 0027](adr/0027-line-regression.md) checks eight locals and the cursor across all three callers and detects a hidden ridge edit in one live VM. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

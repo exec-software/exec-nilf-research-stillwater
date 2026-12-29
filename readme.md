@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/3de69ff8d284d986fbd8b6a208d921383cac47a3/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/25d91d25f3004f1ebb92e6d725706752119e95f3/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/3de69ff8d284d986fbd8b6a208d921383cac47a3/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/25d91d25f3004f1ebb92e6d725706752119e95f3/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 3de69ff8d284d986fbd8b6a208d921383cac47a3
+  git -C ../exec-nilf checkout --detach 25d91d25f3004f1ebb92e6d725706752119e95f3
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -261,6 +261,34 @@ Both callers reach eight stops with 32 visible inputs. The
 [test](tools/test_check_probes.py) compares the Hivemind entry against
 the same Ny reference. Keep detailed reports private. These runs
 repeat guest effects and reset only the walker coordinate.
+
+### Catch a change that leaves the landscape unchanged
+
+At coordinate 176 the western ridge is higher. Increasing the eastern
+height from −38 to −37 leaves the walk's three readings unchanged.
+The [line regression test](tools/test_check_probes.py) catches the
+change in `east` at `relief.ny:20`, restores the source in the same VM
+and matches the original reference again.
+
+To compare the Ny and Matrix callers at the two shared stops, run
+these commands from the Stillwater root. Give the debugger paths
+relative to the scratchpad entry in `tools/scratch`.
+
+```sh
+work="$(mktemp -d)"
+"$NIL_SDK/nilprofile" --regress tools/scratch/step.ny -I code/terrain --state u \
+  --line ../../code/terrain/relief.ny:20 --line ../../code/terrain/erosion.matrix:17 \
+  --save "$work/terrain.json"
+"$NIL_SDK/nilprofile" --regress tools/scratch/step.matrix -I code/terrain --state u \
+  --line ../../code/terrain/relief.ny:20 --line ../../code/terrain/erosion.matrix:17 \
+  --against "$work/terrain.json"
+python3 -I tools/test_check_probes.py -v
+```
+
+The callers agree on eight visible locals and advance `u` from 176 to
+184. The tests include the Hivemind caller. Use `--lines` in place of
+the two selectors for all executed Ny and Matrix lines, including
+the caller's own lines. See [ADR 0027](docs/adr/0027-line-regression.md).
 
 ## Edit the landscape
 

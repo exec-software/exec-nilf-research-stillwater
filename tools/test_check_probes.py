@@ -12,7 +12,13 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_probes import compare, measure, summary
 from nil_paths import hive_path, sdk_root
-from walk import TERRAIN, probe
+from walk import ENTRIES, TERRAIN, open_walk, probe
+
+
+def terrain_line(name, statement):
+    lines = (TERRAIN / name).read_text(encoding="utf-8").splitlines()
+    number, = (n for n, line in enumerate(lines, 1) if line.strip().startswith(statement))
+    return name, number
 
 
 @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
@@ -85,6 +91,53 @@ class ProbeWalk(unittest.TestCase):
                     self.assertEqual((row["probes"], row["visible_values"]), (8, 32))
                     if option == "--against":
                         self.assertIs(row["matched"], True)
+
+    def test_terrain_locals_across_frontends(self):
+        from hive import capture_lines, compare_probes
+
+        ridge = terrain_line("relief.ny", "return higher(west, east)")
+        trail = terrain_line("erosion.matrix", "give contours::distance")
+        reference = None
+        for name in ENTRIES.values():
+            with self.subTest(entry=name), open_walk(self.sdk, name, profile="counts") as live:
+                live.wait(timeout=30)
+                mark = live.vm.checkpoint("u", timeout=30)
+                report = capture_lines(live.vm, mark, lines=[ridge, trail], timeout=30)
+                state = report["state"]["u"]
+                self.assertEqual((state["before"], state["after"]), (176, 184))
+                hits = report["matching_probes"]
+                self.assertEqual(hits["%s:%d" % ridge]["locals"],
+                                 dict(depth=44, east=-38, seed=37, u=176, west=10))
+                self.assertEqual(hits["%s:%d" % trail]["locals"], dict(axis=168, depth=44, u=176))
+                if reference is None:
+                    reference = report
+                else:
+                    compare_probes(report, reference)
+
+    def test_losing_ridge_change_with_identical_output(self):
+        from hive import ProbeMismatch, capture_lines, compare_probes
+
+        ridge = terrain_line("relief.ny", "return higher(west, east)")
+        original = (TERRAIN / "relief.ny").read_bytes()
+        # The western ridge still wins. Only the debugger sees the eastern change.
+        edited = original.replace(b"let east = higher(", b"let east = 1 + higher(")
+        with open_walk(self.sdk, ENTRIES["hive"], profile="counts") as live:
+            live.wait(timeout=30)
+            mark = live.vm.checkpoint("u", timeout=30)
+            before = capture_lines(live.vm, mark, lines=[ridge], timeout=30)
+            live.push("relief.ny", edited, timeout=30)
+            after = capture_lines(live.vm, mark, lines=[ridge], timeout=30)
+            self.assertEqual(after["stdout"], before["stdout"])
+            self.assertEqual(after["state"], before["state"])
+            self.assertEqual(after["matching_probes"]["%s:%d" % ridge]["locals"]["east"], -37)
+            with self.assertRaises(ProbeMismatch) as change:
+                compare_probes(after, before)
+            self.assertEqual(change.exception.site, "%s:%d" % ridge)
+            self.assertEqual(change.exception.local, "east")
+            live.push("relief.ny", original, timeout=30)
+            restored = capture_lines(live.vm, mark, lines=[ridge], timeout=30)
+            self.assertEqual(restored["generation"], 3)
+            compare_probes(restored, before)
 
     def test_node_and_edge_limits(self):
         # The return at node 10 has ten nodes and eleven edges upstream.
