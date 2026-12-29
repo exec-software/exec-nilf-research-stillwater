@@ -644,35 +644,41 @@ def stroke(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
     row = y * W
     first_pixel = row + left
     end_pixel = row + right
-    start = cell(first_pixel)
-
-    # The current run starts just after the last occluder. Flush it at
-    # the next occluder or at the clipped edge, without a sentinel pixel.
-    def flush(stop):
-        first = start.v
-        branch(first < stop, lambda: rows.emit(first - row, y, stop - first, color))
-
     cursor = cell(first_pixel)
     one = current()(1)
 
+    # Scan alternating hidden and visible runs. Every probe stays inside
+    # the clipped interval. The first visible pixel is already known when
+    # the second loop starts, and a hidden pixel ends it without a reread.
     @loop
     def scan():
-        pixel = cursor.v
-        # Check the clipped end after each pixel so even a one-pixel
-        # tail stays in bounds. Carry the cursor only between groups.
-        for _ in range(2):
-            next_pixel = pixel + one
+        @loop
+        def skip():
+            pixel = cursor.v
+            for _ in range(2):
+                break_if(land[pixel] == 0)
+                pixel = pixel + one
+                branch(pixel == end_pixel, lambda: ret(rows.used))
+                cursor.v = pixel
 
-            @when(land[pixel] != 0)
-            def hidden():
-                flush(pixel)
-                start.v = next_pixel
+        first = cursor.v
 
-            break_if(next_pixel == end_pixel)
-            pixel = next_pixel
-        cursor.v = pixel
+        @loop
+        def visible():
+            pixel = cursor.v
+            for _ in range(2):
+                pixel = pixel + one
+                cursor.v = pixel
+                break_if(pixel == end_pixel)
+                break_if(land[pixel] != 0)
 
-    flush(end_pixel)
+        stop = cursor.v
+        rows.emit(first - row, y, stop - first, color)
+        break_if(stop == end_pixel)
+        following = stop + one
+        break_if(following == end_pixel)
+        cursor.v = following
+
     return rows.used
 
 

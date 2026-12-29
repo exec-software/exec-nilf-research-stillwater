@@ -214,7 +214,7 @@ the birds, boat and water on Android. It runs in a private host VM, so
 you can try it without a window or phone.
 
 ```sh
-python3 -I tools/profile_motion.py --frames 120 --counts-only --flecks 200
+python3 -I tools/profile_motion.py --frames 120 --counts-only --flecks 200 --focus-run 45
 ```
 
 The driver prepares seed 37 at camera zero once. It keeps the foreground
@@ -225,7 +225,7 @@ is warmup. Closing the session discards the edit.
 
 Read `previous` for the baseline and `metrics` for the active graph.
 `changes` ranks differences in average work per tick. On this revision
-the average fell from 307,184 to 210,138 VM instructions. The largest
+the average fell from 298,889 to 207,878 VM instructions. The largest
 change was in `stroke`. Neither set of warm ticks allocated any logical
 heap bytes. Fewer flecks change the image, so the app keeps 340.
 
@@ -245,6 +245,19 @@ rankings. For each direction the listed totals plus `remainder` give
 `total`. Include the corresponding entry in `paired.groups.unattributed`
 when reconciling the two totals with the frame delta.
 
+The optional `focus` object explains one matched tick. In the example
+above, tick 45 fell from 295,926 to 205,748 instructions. `motion`
+saved 43,826, `stroke` saved 43,646 and unattributed work fell by
+2,706. `changes` lists at most ten groups. Check `changed_groups` before
+summing the list. With `--by-origin`, the focus groups lines by helper.
+With `--by-target`, it compares calls. The whole-window report is unchanged.
+
+Pass `--focus-run peak` to select the earliest largest signed change in
+the ranked metric. If every tick improved, this finds the smallest saving.
+An explicit number must be a measured warm run from 2 through
+`--frames` plus one. Both options require `--baseline` or `--flecks`.
+The driver queries the same retained history without another VM run.
+
 Omit `--flecks` to measure the original scene alone. Pass any value from
 0 through 339 to try a lighter water layer. Use `--sort calls` or
 `--sort allocated` to change the ranking. Omit `--counts-only` for
@@ -263,14 +276,14 @@ the checked-in graphs byte for byte. Choose a fresh map directory.
 work="$(mktemp -d)"
 cp code/terrain/landscape.hvb "$work/before.hvb"
 python3 -I tools/profile_motion.py --counts-only --frames 120 --by-origin --save-origins "$work/maps"
-PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 219 --origins "$work/maps/landscape.hvb.origins.json"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb stroke 149 --origins "$work/maps/landscape.hvb.origins.json"
 ```
 
-On this revision, the top line is the span writer inside `flush`.
+On this revision, the top line is the span writer inside `scan`.
 It costs 32,235 VM instructions per tick. The top three individual IDs
-are 219, 220 and 223. The command above follows the first subtraction
-back to the flush at the clipped edge. The most expensive operation
-across the entire line is `break_if`. Its 24 contributing IDs together
+are 149, 150 and 153. The command above follows the first subtraction
+back to the start of a visible run. The most expensive operation
+across the entire line is `break_if`. Its eight contributing IDs together
 cost 4,835 instructions per tick.
 Add `--slice up` to see the producers of that value.
 
@@ -305,14 +318,14 @@ any Python change, even one that leaves graph bytes unchanged. An in-memory
 
 ### Measure the water loop
 
-To reproduce the [water and mask comparison](adr/0019-water-paths.md) without
+To reproduce the [visible run comparison](adr/0020-visible-runs.md) without
 an old map, compare function costs against the previous graph.
 Use a trusted baseline. The following commands execute both versions.
 
 ```sh
 work=$(mktemp -d)
-git show 07ea29aa2e93efad9cc2e0a7da460ccef86edd0f:code/terrain/landscape.hvb > "$work/prior.hvb"
-python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb"
+git show 276aef4642d6b860baaffb5ce7bc1d7b8d77cf1f:code/terrain/landscape.hvb > "$work/prior.hvb"
+python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb" --focus-run peak
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb" --flecks 136
 python3 -I tools/test_motion_edits.py

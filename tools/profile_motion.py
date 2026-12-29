@@ -55,8 +55,47 @@ def generator_maps(terrain, files):
     return maps
 
 
+def parse_focus(value):
+    if value == "peak":
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a warm run number or peak") from None
+
+
+def check_focus(focus_run, frames, comparing):
+    if focus_run is None:
+        return
+    if not comparing:
+        raise ValueError("--focus-run requires --baseline or --flecks")
+    if focus_run != "peak" and (type(focus_run) is not int or not 2 <= focus_run <= frames + 1):
+        raise ValueError(f"--focus-run must be peak or a warm run from 2 to {frames + 1}")
+
+
+def focus_comparison(profile, report, focus_run, sort):
+    """Explain one matched tick from the same retained measurements."""
+    metric = report["metric"]
+    if focus_run == "peak":
+        focus_run = report["paired"]["metrics"][metric]["max_run"]
+    # Moving a line can create large offsetting changes. Combine lines by
+    # helper before ranking this tick, just as in the whole-window comparison.
+    group = "helper" if report["group"] == "origin" else report["group"]
+    view = profile(frames=1, end_run=focus_run, paired=True, group=group, sort=sort)
+    previous = view["previous"]
+    # A single-frame maximum preserves the integer counter even above 2**53.
+    before = previous["metrics"][metric]["max"]
+    after = view["metrics"][metric]["max"]
+    return dict(run=focus_run, metric=metric, group=group, before=before, after=after,
+                delta=after - before, changed_groups=view["changed_groups"],
+                changes=view["changes"],
+                unattributed_delta=view["unattributed"] - previous["unattributed"])
+
+
 def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_target=False,
-            by_origin=False, save_origins=None, baseline_origins=None):
+            by_origin=False, save_origins=None, baseline_origins=None, focus_run=None):
+    comparing = baseline is not None or flecks is not None
+    check_focus(focus_run, frames, comparing)
     terrain = ROOT / "code/terrain"
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix")
@@ -105,7 +144,6 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
                 if costs is not None:
                     costs.record(vm.profile)
 
-        comparing = baseline is not None or flecks is not None
         if comparing:
             warm_frames()
             candidate = (current if baseline is not None else
@@ -141,6 +179,8 @@ def measure(frames, budget_ms, counts_only, flecks, sort, baseline=None, by_targ
         windows = [result, result["previous"]] if comparing else [result]
         if any(w["frames"] != frames or w["first_run"] != 2 for w in windows):
             raise RuntimeError("requested warm frames did not fit in the live history")
+        if focus_run is not None:
+            result["focus"] = focus_comparison(vm.profile, result, focus_run, sort)
         return result
 
 
@@ -148,6 +188,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--frames", type=int, default=24, help="ticks per revision, 1 to 120")
     parser.add_argument("--budget-ms", type=float, default=1000 / 24, help="VM tick budget in ms")
+    parser.add_argument("--focus-run", metavar="N|peak", type=parse_focus,
+                        help="explain a warm comparison tick or the largest signed change")
     parser.add_argument("--counts-only", action="store_true", help="skip per-instruction clocks")
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--flecks", type=int, help="compare with 0 to 339 water flecks in memory")
@@ -162,6 +204,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 1 <= args.frames <= 120:
         parser.error("--frames must be 1 to 120")
+    try:
+        check_focus(args.focus_run, args.frames, args.baseline is not None or args.flecks is not None)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.flecks is not None and not 0 <= args.flecks < 340:
         parser.error("--flecks must be 0 to 339")
     if not math.isfinite(args.budget_ms) or not 0.000001 <= args.budget_ms <= 1e12:

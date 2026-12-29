@@ -89,10 +89,10 @@ class MotionOrigins(unittest.TestCase):
         self.work = Path(temporary.name)
         self.output = self.work / "current"
 
-    def cli(self, *args, status=0):
+    def cli(self, *args, status=0, frames=1):
         result = subprocess.run(
             [sys.executable, "-I", "-B", ROOT / "tools/profile_motion.py",
-             "--counts-only", "--frames", "1", *args],
+             "--counts-only", "--frames", str(frames), *args],
             cwd=self.work, env=dict(os.environ, NIL_SDK=str(self.profile.SDK)),
             capture_output=True, text=True, timeout=120,
         )
@@ -105,11 +105,16 @@ class MotionOrigins(unittest.TestCase):
     def test_live_comparison_joins_each_revision_to_its_builder(self):
         report = json.loads(self.cli(
             "--by-origin", "--baseline", self.baseline, "--baseline-origins", self.sidecar,
-            "--save-origins", self.output,
+            "--save-origins", self.output, "--focus-run", "peak",
         ).stdout)
         self.assertEqual((report["group"], report["metric"]), ("origin", "instructions"))
         paired = report["paired"]
         self.assertEqual(paired["frames"], 1)
+        focus = report["focus"]
+        self.assertEqual((focus["run"], focus["group"], focus["metric"]), (2, "helper", "instructions"))
+        self.assertEqual(focus["changes"], report["helper_changes"])
+        self.assertEqual(focus["after"] - focus["before"], focus["delta"])
+        self.assertEqual(focus["delta"], paired["metrics"]["instructions"]["max"])
         self.assertEqual(sum(paired["budget"].values()), 1)
         for metric in ("instructions", "calls", "elapsed_ns"):
             delta = paired["metrics"][metric]
@@ -183,6 +188,26 @@ class MotionOrigins(unittest.TestCase):
             self.assertEqual((point["path"], point["line"], point["helper"]),
                              (row["path"], row["line"], helper.name))
             self.assertIn("sample", [frame["helper"] for frame in point["via"]])
+
+    def test_focus_is_the_requested_warm_run(self):
+        result = self.cli("--by-target", "--flecks", "0", "--focus-run", "3", frames=4)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["first_run"], report["last_run"]), (2, 5))
+        focus = report["focus"]
+        self.assertEqual((focus["run"], focus["group"], focus["metric"]), (3, "target", "calls"))
+        self.assertLess(focus["delta"], 0)
+        self.assertEqual(focus["delta"], focus["after"] - focus["before"])
+        self.assertEqual(focus["changed_groups"], len(focus["changes"]))
+        self.assertEqual(focus["delta"], focus["unattributed_delta"] +
+                         sum(row["delta"] for row in focus["changes"]))
+        self.assertTrue(any(row["target"].endswith("stroke") for row in focus["changes"]))
+
+    def test_invalid_focus_fails_before_creating_maps(self):
+        for args in (("--focus-run", "peak"), ("--flecks", "0", "--focus-run", "1"),
+                     ("--flecks", "10", "--focus-run", "3"), ("--flecks", "10", "--focus-run", "bad")):
+            with self.subTest(args=args):
+                result = self.cli(*args, status=2)
+                self.assertIn("--focus-run", result.stderr)
 
     def test_invalid_cli_combinations_do_not_create_maps(self):
         for args in ((), ("--by-origin", "--by-target"), ("--by-origin", "--flecks", "1"),
