@@ -83,9 +83,9 @@ def focus_comparison(profile, report, focus_run, sort):
     group = "helper" if report["group"] == "origin" else report["group"]
     view = profile(frames=1, end_run=focus_run, paired=True, group=group, sort=sort)
     previous = view["previous"]
-    # A single-frame maximum preserves the integer counter even above 2**53.
-    before = previous["metrics"][metric]["max"]
-    after = view["metrics"][metric]["max"]
+    # Keep single-tick comparisons usable with the preceding SDK.
+    before = previous.get("total", previous["metrics"][metric]["max"])
+    after = view.get("total", view["metrics"][metric]["max"])
     return dict(run=focus_run, metric=metric, group=group, before=before, after=after,
                 delta=after - before, changed_groups=view["changed_groups"],
                 changes=view["changes"],

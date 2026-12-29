@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/47aa7201d88698a95c6b7c0c4fe98c4c800ba157)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/ead9eaa1c0365caa3e7fbdbac3aae3b7368b2380)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -127,6 +127,16 @@ Run the example with `tools` and the pinned `hive.zip` on the import path.
 For a longer walk, `python3 -I tools/walk.py all --compare-trail --steps 64`
 checks the actual cursor after each sample. It queries one pair at a time
 by run number and reports instruction counts by language. See [ADR 0023](../docs/adr/0023-replay-trail.md).
+
+Add `group="file"` to the `profile_frames` call or pass `--by-file` to
+the walk. The SDK ranks `costs` and `costs["previous"]` independently.
+For either window, sum each entry's `total` in `hotspots`, then add
+`remainder` and `unattributed` to recover the exact window `total`.
+`remainder` covers groups below the ranking limit. `unattributed` covers
+work without a group. The walk labels this last value `<vm>` and rejects
+a truncated ranking so every file appears. A file with unchanged cost
+can appear on both sides even when it is absent from `changes`.
+See [ADR 0024](../docs/adr/0024-instruction-costs.md).
 
 Checkpoints are local to a running session. Store only the mutable
 globals you need. Other state keeps advancing, and the program's I/O

@@ -11,12 +11,22 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import hive_path, host_bin, sdk_root
-from walk import ENTRIES, TERRAIN, compare, paired_walk, probe, readings
+from walk import ENTRIES, TERRAIN, compare, file_counts, paired_walk, probe, readings
 
 FIRST = [8, 0, 8]  # Raw ridge height, trail distance, distance one cell east.
 
 
 class ProbeOutput(unittest.TestCase):
+    def test_file_counts_require_complete_accounting(self):
+        view = dict(total=30, hotspots=[dict(file="step.ny", total=27)], unattributed=3,
+                    truncated=False, remainder=0)
+        self.assertEqual(file_counts(view), {"step.ny": 27, "<vm>": 3})
+        for changes in (dict(total=31), dict(truncated=True), dict(remainder=1)):
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                file_counts({**view, **changes})
+        with self.assertRaisesRegex(RuntimeError, "pinned NIL SDK"):
+            file_counts({})
+
     def test_readings(self):
         event = dict(exitCode=0, stdout=b"-3\n0\n8\n", stdout_bytes=7, stdout_truncated=False)
         self.assertEqual(readings(event, 2), (-3, 0, 8))
@@ -37,7 +47,7 @@ class ProbeOutput(unittest.TestCase):
     def test_divergence_closes_all_walks(self):
         closed = set()
 
-        def altered(sdk, name, steps, move_trail):
+        def altered(sdk, name, steps, move_trail, *, by_file):
             try:
                 for step in range(1, steps + 1):
                     distance = 99 if step == 2 and name == ENTRIES["matrix"] else 8
@@ -54,7 +64,7 @@ class ProbeOutput(unittest.TestCase):
             self.assertEqual(closed, set(ENTRIES.values()))
 
     def test_paired_divergence(self):
-        def shifted(sdk, name, steps):
+        def shifted(sdk, name, steps, *, by_file):
             yield dict(pid=name, step=1, distance_before=8,
                        distance_after=9 if name == ENTRIES["hive"] else 8)
 
@@ -111,6 +121,7 @@ class Scratchpads(unittest.TestCase):
         self.assertEqual(len(set(frames[0]["pids"].values())), 3)
         self.assertEqual([f["ridge"] for f in frames], [10, 10, 9, 9, 7])
         for step, row in enumerate(frames, 1):
+            self.assertNotIn("by_file", row)
             self.assertEqual(row["pids"], frames[0]["pids"])
             self.assertEqual(set(row["instructions"]), set(ENTRIES))
             for counts in row["instructions"].values():
@@ -122,6 +133,23 @@ class Scratchpads(unittest.TestCase):
             for side, axis in (("before", 168), ("after", 184)):
                 self.assertEqual(row["distance_" + side], abs(u - axis))
                 self.assertEqual(row["east_" + side], abs(u + 8 - axis))
+
+    @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
+    def test_costs_by_file(self):
+        # The plain walk includes the cold run. Match its second run to the
+        # first pair and compare the measured costs, including unnamed work.
+        single = list(compare(self.sdk, 2, by_file=True))[1]
+        paired, = compare(self.sdk, 1, compare_trail=True, by_file=True)
+        for language, entry in ENTRIES.items():
+            original = single["by_file"][language]
+            self.assertGreater(original[entry], 0)
+            self.assertGreater(original["<vm>"], 0)
+            self.assertEqual(sum(original.values()), single["instructions"][language])
+            self.assertEqual(original, paired["by_file"][language]["before"])
+            for side in ("before", "after"):
+                costs = paired["by_file"][language][side]
+                self.assertEqual(sum(costs.values()), paired["instructions"][language][side])
+                self.assertTrue({"relief.ny", "erosion.matrix", "trail.hvb"} <= costs.keys())
 
     @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
     def test_detect_cursor_drift(self):
