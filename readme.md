@@ -101,12 +101,12 @@ and interpreter time fell 2.96% in paired Linux measurements.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/af694c225f9f7e4e212a14305d2d9681321f61d8/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/af694c225f9f7e4e212a14305d2d9681321f61d8/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -125,7 +125,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach af694c225f9f7e4e212a14305d2d9681321f61d8
+  git -C ../exec-nilf checkout --detach 8eaeb8208cade903e8d1ffb7bd6fe25d86f8ea30
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -184,6 +184,7 @@ python3 -I tools/walk.py ny
 python3 -I tools/walk.py matrix --steps 5
 python3 -I tools/walk.py hive --move-trail
 python3 -I tools/walk.py all --steps 64 --move-trail
+python3 -I tools/walk.py all --steps 5 --compare-trail
 ```
 
 Each line reports the VM process, generation, run, raw ridge height,
@@ -198,6 +199,14 @@ lists their process IDs under `pids` and one set of agreed readings.
 The walk stops at the first difference and reports the step, field and
 each language's value. The [live output check](docs/adr/0022-live-probe-output.md)
 also rejects incomplete or truncated readings before comparing them.
+
+Use `--compare-trail` to walk **the same cells twice**. The first run
+puts the walker at `u = 176`. The probe saves that position, measures
+the original trail, shifts the inline path and replays from the saved
+position in the same VM. At `u = 184` look for `distance_before` of
+16, `distance_after` of 0 and a ridge height of 10. Each JSON line
+includes the matched run and [instruction counts](docs/adr/0023-replay-trail.md)
+for both versions. The counts can differ between languages.
 
 ## Edit the landscape
 

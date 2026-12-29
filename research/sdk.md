@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/3de688eaa0330d94fed04bf43e468ffc4aa3bc06)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/47aa7201d88698a95c6b7c0c4fe98c4c800ba157)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -99,6 +99,38 @@ flag. [The walk](../tools/walk.py) rejects truncated output and requires
 three integer lines. `python3 -I tools/walk.py all --move-trail` compares
 the same step in each language before printing it. Use `stdout=` instead
 when the application needs an uninterrupted stream.
+
+## Replay the same input
+
+With a live walk paused after its first run, `u` holds the **next**
+coordinate. Save it before measuring. Applying an edit runs the guest
+once automatically. The following compares run 2 in both revisions.
+
+```python
+from nil_paths import sdk_root
+from walk import open_walk, shift
+
+with open_walk(sdk_root(), "step.hvb", profile="counts") as live:
+    live.wait()
+    vm = live.vm
+    mark = vm.checkpoint("u")
+    assert mark["u"] == 176
+    before = vm.rerun()
+    shift(live)
+    after = vm.replay(mark)
+    assert before["stdout"] == b"10\n8\n16\n"
+    assert after["stdout"] == b"10\n8\n0\n"
+    costs = vm.profile_frames(frames=1, end_run=after["run"], paired=True)
+```
+
+Run the example with `tools` and the pinned `hive.zip` on the import path.
+For a longer walk, `python3 -I tools/walk.py all --compare-trail --steps 64`
+checks the actual cursor after each sample. It queries one pair at a time
+by run number and reports instruction counts by language. See [ADR 0023](../docs/adr/0023-replay-trail.md).
+
+Checkpoints are local to a running session. Store only the mutable
+globals you need. Other state keeps advancing, and the program's I/O
+will occur again. A frozen project contains source bytes only.
 
 ## Author a function
 
