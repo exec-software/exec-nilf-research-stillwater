@@ -18,12 +18,16 @@ def _calls(scene, function, target):
     return [row[0] for row in scene.listing(function)["nodes"] if row[1:] == ["call", target]]
 
 
-def _nested_scene(data, terrain, sdk, stdlib):
-    """Route the animation through one forwarding call in a private copy."""
+def _nested_scene(data, terrain, sdk, stdlib, *, arithmetic=False):
+    """Route the animation through one shared helper in a private copy."""
     from hive import Call, Source, call, fn, unit
 
     @fn(name=FORWARD)
     def forward(out: "array<i32>", land: "array<i32>", at, x, y, width, color):
+        if arithmetic:
+            # Keep the raster identical while making the row depend on two
+            # real operands. Width varies across visits but survives the edit.
+            y = (y + width) - width
         return call("stroke", out, land, at, x, y, width, color)
 
     # Source needs a path for import resolution and group validation. Finish
@@ -86,7 +90,19 @@ def _check_visits(before, edited, restored, row, details):
     return result
 
 
-def _verify_explanation(explanation, scene, candidate, row, target, target_name):
+def _row_path(scene, row, source):
+    """Verify the calculated row from the helper's own operands and operators."""
+    width = scene.parameters(FORWARD).index("width") + 1
+    difference = scene.node(FORWARD, source)
+    if difference.get("operator") != "-" or difference["inputs"][1] != width:
+        raise RuntimeError("Expected the helper to subtract the stroke width")
+    addition = scene.node(FORWARD, difference["inputs"][0])
+    if addition.get("operator") != "+" or addition["inputs"] != (row, width):
+        raise RuntimeError("Expected the helper to add the stroke width to the row")
+    return [row, addition["id"], source]
+
+
+def _verify_explanation(explanation, scene, candidate, row, target, target_name, *, arithmetic=False):
     """Check the VM's observed caller against the two in-memory sources."""
     # Identify the edited call independently of the SDK's visit evidence.
     delta = scene.diff(candidate)
@@ -96,8 +112,10 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name)
         raise RuntimeError("Expected one edited call to stroke")
     call, = calls
     slot = row - 1  # Parameter IDs start at one and call slots start at zero.
-    before = call["before"]["inputs"][slot]
-    after = call["after"]["inputs"][slot]
+    old, new = call["before"]["inputs"], call["after"]["inputs"]
+    if old[:slot] != new[:slot] or old[slot + 1:] != new[slot + 1:]:
+        raise RuntimeError("Expected only the row argument to change")
+    before, after = old[slot], new[slot]
     producer = candidate.node("motion", after)
     if producer.get("operator") != "+" or producer["inputs"][0] != before:
         raise RuntimeError("Expected the edited call to add the offset to the original row")
@@ -108,16 +126,25 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name)
     if target_name == FORWARD:
         forwarding, = _calls(scene, FORWARD, "stroke")
         source = scene.node(FORWARD, forwarding)["inputs"][slot]
-        if source != row or not scene.same_except(candidate, "motion"):
-            raise RuntimeError("Expected the same forwarded row in both revisions")
-        origin["upstream"] = [dict(caller=caller, argument=argument)]
-        origin["argument"] = dict(slot=slot, before=source, after=source, op="param", kind="same_source")
+        if not scene.same_except(candidate, "motion"):
+            raise RuntimeError("Expected the same helper in both revisions")
+        upstream = [dict(caller=caller, argument=argument)]
+        if arithmetic:
+            path = _row_path(scene, row, source)
+            origin["operands"] = [dict(id=row, op="param", kind="value_changed", path=path, upstream=upstream)]
+            origin["argument"] = dict(slot=slot, before=source, after=source,
+                                      op="binary", operator="-", kind="same_source")
+        else:
+            if source != row:
+                raise RuntimeError("Expected the helper to forward the row directly")
+            origin["upstream"] = upstream
+            origin["argument"] = dict(slot=slot, before=source, after=source, op="param", kind="same_source")
         caller = dict(file=LANDSCAPE, function=FORWARD, id=forwarding)
     if explanation != dict(status="traced", caller=caller, origins=[origin]):
         raise RuntimeError("The observed stroke caller or argument differs from the edit")
 
 
-def check(*, details=False, all_visits=False, explain=False, nested=False):
+def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -125,6 +152,7 @@ def check(*, details=False, all_visits=False, explain=False, nested=False):
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    nested = nested or arithmetic
     explain = explain or nested
     all_visits = all_visits or explain
     if all_visits:
@@ -139,7 +167,11 @@ def check(*, details=False, all_visits=False, explain=False, nested=False):
     if nested:
         if not hasattr(LiveSession, "caller_depth"):
             raise RuntimeError("Nested caller tracing requires the pinned NIL SDK. Check NIL_SDK.")
-        files[LANDSCAPE] = _nested_scene(files[LANDSCAPE], terrain, SDK, STDLIB)
+        if arithmetic:
+            if not hasattr(LiveSession, "probe_arithmetic"):
+                raise RuntimeError("Arithmetic tracing requires the pinned NIL SDK. Check NIL_SDK.")
+            options["probe_arithmetic"] = True
+        files[LANDSCAPE] = _nested_scene(files[LANDSCAPE], terrain, SDK, STDLIB, arithmetic=arithmetic)
         options["caller_depth"] = 2
     with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
                     stdout_limit=256, **options) as live:
@@ -176,7 +208,8 @@ def check(*, details=False, all_visits=False, explain=False, nested=False):
             result = _check_visits(before, edited, restored, row, details)
             if explain:
                 explanation = edited["differences"][0].get("explanation")
-                _verify_explanation(explanation, scene, candidate, row, node["id"], target_name)
+                _verify_explanation(explanation, scene, candidate, row, node["id"], target_name,
+                                    arithmetic=arithmetic)
                 result["change"]["explanation"] = explanation
             return result
         compare_probes(restored, before)
@@ -208,6 +241,8 @@ if __name__ == "__main__":
                         help="trace the changed row to its caller and verify the edit (implies --all-visits)")
     parser.add_argument("--nested", action="store_true",
                         help="trace the row through a temporary forwarding function (implies --explain)")
+    parser.add_argument("--arithmetic", action="store_true",
+                        help="trace the changed operand through a calculated row (implies --nested)")
     parser.add_argument("--details", action="store_true",
                         help="include the changed row with --all-visits, otherwise all three sampled traces")
     args = parser.parse_args()

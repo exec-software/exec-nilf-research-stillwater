@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach eaf6d266c00b115f9f29ef4ebc7d6ece1f0b6428
+  git -C ../exec-nilf checkout --detach 28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -351,6 +351,20 @@ the new row. The checker still finds call 159 in `motion` on the
 same visit and verifies the restored animation in the same VM.
 The helper lives only in the test scene. See [ADR 0031](docs/adr/0031-forwarded-stroke.md)
 and the [SDK example](research/sdk.md#follow-a-forwarded-row).
+
+### Find the operand that changed
+
+```sh
+python3 -I tools/check_motion.py --arithmetic --details
+```
+
+The temporary helper now computes `(y + width) - width`. The same
+two operations run on every stroke. Width varies across the scene,
+but on the changed visit it stayed at one pixel. The trace follows
+only `y` through addition 8 and subtraction 9, then identifies call
+159 in `motion` as the source of the new row. See
+[ADR 0032](docs/adr/0032-calculated-row.md) and
+[the SDK example](research/sdk.md#trace-a-calculated-row).
 
 ## Edit the landscape
 

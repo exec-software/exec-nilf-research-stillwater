@@ -66,6 +66,23 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
                                                 actual=171, explanation=explanation))
 
+    def test_calculated_open_water_fleck(self):
+        path = ROOT / "code/terrain/landscape.hvb"
+        original = path.read_bytes()
+        report = self.check_motion("--arithmetic")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual((report["compared"], report["difference_count"]), (1261, 1))
+        upstream = dict(caller=dict(file=path.name, function="motion", id=159),
+                        argument=dict(kind="rewired", slot=4, before=80, after=570, op="binary", operator="+"))
+        # Width is read twice by the calculation but only the row changed.
+        operand = dict(id=5, op="param", kind="value_changed", path=[5, 8, 9], upstream=[upstream])
+        computed = dict(slot=4, before=9, after=9, op="binary", operator="-", kind="same_source")
+        origin = dict(id=5, op="param", path=[5, 8], argument=computed, operands=[operand])
+        caller = dict(file=path.name, function="forward_stroke", id=10)
+        explanation = dict(status="traced", caller=caller, origins=[origin])
+        self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
+                                                explanation=explanation))
+
     def test_one_fleck_in_one_frame(self):
         report = self.check_motion("--details")
         self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
