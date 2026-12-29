@@ -20,6 +20,7 @@ Updated December 28, 2026.
 | Stroke caller | [ADR 0030](adr/0030-stroke-caller.md) follows the changed row through call 159 in `motion` and checks the rewired argument against both source snapshots. |
 | Forwarded row | [ADR 0031](adr/0031-forwarded-stroke.md) routes all 40 calls through one helper and follows its unchanged parameter back to the edited argument in `motion`. |
 | Calculated row | [ADR 0032](adr/0032-calculated-row.md) follows a changed row through two arithmetic operations and excludes the unchanged stroke width. |
+| Returned row | [ADR 0033](adr/0033-returned-row.md) follows the earlier of two completed coordinate calls to the changed row and checks that the column stays fixed. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

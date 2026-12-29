@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/b44cb256be1c29f5de649a1834eaced10637f048/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/b44cb256be1c29f5de649a1834eaced10637f048/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 28fbba3245cfc7eaccdfb1b2b40b5935cc275ee4
+  git -C ../exec-nilf checkout --detach b44cb256be1c29f5de649a1834eaced10637f048
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -370,6 +370,22 @@ Run `python3 -I tools/verify_motion.py --arithmetic` for an independent
 native check. It builds both graphs, stamps their visible strokes with
 the mobile rasterizer and checks that the fleck moved from `(378, 170)`
 to `(378, 171)`. Both adjacent ticks must match.
+
+### Follow a value after its function returns
+
+```sh
+python3 -I tools/check_motion.py --returns --details
+python3 -I tools/verify_motion.py --returns
+```
+
+The temporary wrapper calls `stroke_coordinate` twice before drawing.
+Call 8 returns the row. Call 9 returns the column. Both have finished
+by the time the debugger observes the stroke. On the changed visit
+the report follows call 8 back to the edit in `motion`. The later
+call still returns 378. The native check confirms that the fleck
+moves down one pixel without changing columns. See
+[ADR 0033](docs/adr/0033-returned-row.md) and the
+[SDK example](research/sdk.md#trace-a-returned-row).
 
 ## Edit the landscape
 
