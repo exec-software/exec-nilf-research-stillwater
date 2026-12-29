@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/ead9eaa1c0365caa3e7fbdbac3aae3b7368b2380)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/7adfc2e478fce17ce5820fefd830e99021c10629)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -141,6 +141,38 @@ See [ADR 0024](../docs/adr/0024-instruction-costs.md).
 Checkpoints are local to a running session. Store only the mutable
 globals you need. Other state keeps advancing, and the program's I/O
 will occur again. A frozen project contains source bytes only.
+
+## Inspect every input to a graph operation
+
+Use `probe_limit` on a `LiveBuffer` or `LiveSession` to bound both
+the upstream nodes and their edges. The default is eight of each.
+For the next example use the same import path as the replay example.
+
+```python
+from nil_paths import sdk_root
+from walk import open_walk
+
+with open_walk(sdk_root(), "step.hvb", profile="counts", probe_limit=32) as live:
+    live.wait()
+    vm = live.vm
+    mark = vm.checkpoint("u")
+    vm.replay(mark, source=live.source("fold.hvb").path, probe=("phase", 10))
+    hit = vm.probe
+    assert hit and not hit["truncated"] and not hit.get("locals_truncated")
+    assert (len(hit["nodes"]), len(hit["edges"]), len(hit["values"])) == (10, 11, 9)
+```
+
+The debugger stops before the root executes, so only the nine producers
+have values. `truncated` means the slice exceeded its node or edge
+limit. `locals_truncated` means the VM clipped the locals. The first
+can be addressed by opening the session with a larger bound, up to 128.
+Neither setting changes the profile query's ranking limit.
+
+Run [the full comparison](../tools/check_probes.py) to repeat the check
+for all executed sites. `--details` records the graph digests, source
+locations, values and file costs. Keep these reports private when
+working with sensitive data. `--against` names the first differing
+generation, field and site where available. See [ADR 0025](../docs/adr/0025-probe-replay.md).
 
 ## Author a function
 
