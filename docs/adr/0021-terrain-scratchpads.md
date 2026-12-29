@@ -11,7 +11,7 @@ coordinate. We need to observe both the position and the changed trail.
 
 ## Decision
 
-Use [NIL-0240](https://github.com/exec-software/exec-nilf/blob/1edc22d1ac99a217b67f2187b0bec0b97f00219f/docs/design/NIL-0240-scratchpad-entries.md)
+Use [NIL-0240](https://github.com/exec-software/exec-nilf/blob/568f39394ded802939e19c5826c8371b767832e1/docs/design/NIL-0240-scratchpad-entries.md)
 for three small executable inputs. Start at `u = 168`, depth 44, seed
 37. Read the raw ridge height from Ny and two trail distances from
 Matrix. Move the stored coordinate eight units east between the two
