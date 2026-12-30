@@ -32,6 +32,25 @@ class MotionColors(unittest.TestCase):
         daylight, moon = generate(self.sdk)
         self.assertEqual(check_ramps(self.sdk, daylight, moon), 213)
 
+    def test_batched_skies(self):
+        from hive import Source
+        from sculpt import atmosphere, blend, night_atmosphere
+
+        terrain = ROOT / "code/terrain"
+        _, moon = generate(self.sdk)
+        stars = night_atmosphere()
+        for name in ("main.hvb", "landscape.hvb"):
+            with self.subTest(module=name):
+                source = Source(terrain / name, assembler=self.tools / "nilassembler",
+                                compiler=self.tools / "nilcompiler",
+                                includes=(terrain, self.sdk / "nilstd"))
+                night = source.replace_graphs({"atmosphere": stars, "blend": moon})
+                self.assertTrue(source.same_except(night, "blend", "atmosphere"))
+                self.assertEqual(night.graph_declaration("blend"), moon)
+                self.assertEqual(night.graph_declaration("atmosphere"), stars)
+                reset = night.replace_graphs({"blend": blend, "atmosphere": atmosphere})
+                self.assertEqual(bytes(reset), bytes(source))
+
     def test_every_step(self):
         tools = self.tools
         scene = runpy.run_path(str(ROOT / "tools/sculpt.py"))

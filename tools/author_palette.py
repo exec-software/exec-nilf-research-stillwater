@@ -86,7 +86,7 @@ def check_ramps(sdk, daylight, moon):
     return len(colors)
 
 
-def render(sdk, daylight, moon, folder):
+def render(sdk, daylight, moon, folder, *, skies=False):
     """Exercise the full scene and freeze the accepted night sources for reuse."""
     from hive import LiveBuffer
 
@@ -99,7 +99,12 @@ def render(sdk, daylight, moon, folder):
         output = Path(scratch) / "frame.tga"
         with LiveBuffer("main.hvb", files, sdk=sdk, includes=[sdk / "nilstd"],
                         args=["--live", str(output)], stdout_limit=1024) as live:
-            def frame(event, number):
+            modules = ("main.hvb", "landscape.hvb")
+            number = 0
+
+            def frame(event):
+                nonlocal number
+                number += 1
                 if (event.get("event") != "waiting" or "exitCode" in event or
                         event["pid"] != live.vm.pid or event["generation"] != number):
                     raise RuntimeError(f"Unexpected palette frame {number}: {event!r}")
@@ -107,31 +112,68 @@ def render(sdk, daylight, moon, folder):
                 output.unlink()  # A later run must actually produce another image.
                 return data
 
-            before = frame(live.wait(timeout=240), 1)
+            def restore(snapshot, function):
+                targets = {name: [function] for name in modules}
+                return frame(live.restore_graphs(snapshot, targets, timeout=240))
+
+            before = frame(live.wait(timeout=240))
             if hashlib.sha256(before).hexdigest() != FRAMES[37, 0]:
                 raise RuntimeError("Initial palette differs from the reference scene")
-            changes = {}
-            for name in ("main.hvb", "landscape.hvb"):
-                source = live.source(name)
-                if source.graph_declaration("blend") != daylight:
+            for name in modules:
+                if live.source(name).graph_declaration("blend") != daylight:
                     raise RuntimeError(f"Unexpected original blend in {name}")
-                changes[name] = source.replace_graph("blend", moon)
-            after = frame(live.push_many(changes, timeout=240), 2)
+
+            replacements = {"blend": moon}
+            if skies:
+                from sculpt import night_atmosphere
+                replacements["atmosphere"] = night_atmosphere()
+            changes = {name: replacements for name in modules}
+            after = frame(live.replace_graphs(changes, timeout=240))
+            if skies:
+                # Undo just the palette, redo it from history, then undo just the sky.
+                midnight = after
+                twilight = restore(1, "blend")
+                if restore(2, "blend") != midnight:
+                    raise RuntimeError("Reapplying the cool palette changed the crescent scene")
+                after = restore(1, "atmosphere")
+                verify_skies(midnight, twilight, after)
+
             delta = compare_frames(before, after)
             if not delta.changed:
                 raise RuntimeError("Changing the blend left the frame unchanged")
-            if frame(live.restore(1, timeout=240), 3) != before:
+            moon_generation = number
+            if restore(1, "blend") != before:
                 raise RuntimeError("Restoring the daylight palette changed the image")
-            live.freeze(folder / "moon", snapshot=2)
+            if any(bytes(live.source(name)) != files[name] for name in modules):
+                raise RuntimeError("Selective restore left source changes in the scene")
+            live.freeze(folder / "moon", snapshot=moon_generation)
             (folder / "daylight.tga").write_bytes(before)
             (folder / "moon.tga").write_bytes(after)
+            if skies:
+                for name, generation, data in (("midnight", 2, midnight), ("twilight", 3, twilight)):
+                    live.freeze(folder / name, snapshot=generation)
+                    (folder / f"{name}.tga").write_bytes(data)
             return delta
+
+
+def verify_skies(midnight, twilight, moon):
+    # Independent native renders at seed 37, camera 0. A whole-project restore
+    # could reproduce daylight at the end while losing an intermediate edit.
+    for name, frame, digest in (
+        ("midnight", midnight, "b398a3b93a7bc685b1b6c6bf001525b62583c303e20df32f73ad5551eb677807"),
+        ("twilight", twilight, "405c1de441147a865d7e233a79abc4911fd5b08b2feaba3119ca8e12b2cd34f6"),
+        ("moon", moon, "50350215682f87c9d70e56bfe38c034dfab32b8051f0bce9b8073abec6731706"),
+    ):
+        if hashlib.sha256(frame).hexdigest() != digest:
+            raise RuntimeError(f"Unexpected {name} frame after a live graph edit")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true", help="use LLVM for the graph author")
-    parser.add_argument("--frames", type=Path, help="render both frames and freeze moon sources in a new directory")
+    gallery = parser.add_mutually_exclusive_group()
+    gallery.add_argument("--frames", type=Path, help="render both frames and freeze moon sources in a new directory")
+    gallery.add_argument("--skies", type=Path, help="also swap the sky, undo each edit and freeze all three variants")
     args = parser.parse_args()
     sdk = sdk_root()
     sys.path.insert(0, str(hive_path(sdk)))
@@ -139,6 +181,8 @@ if __name__ == "__main__":
     count = check_ramps(sdk, daylight, moon)
     print(f"One VM matched {count} colors per generation. Blend bytes: "
           f"{len(daylight)} -> {len(moon)} -> {len(daylight)}.", flush=True)
-    if args.frames:
-        change = render(sdk, daylight, moon, args.frames)
+    if args.frames or args.skies:
+        change = render(sdk, daylight, moon, args.frames or args.skies, skies=bool(args.skies))
+        if args.skies:
+            print("Checked four scenes in six generations. Frozen sources: midnight, twilight, moon.")
         print(f"Changed {change.changed} pixels and restored the original frame exactly.")
