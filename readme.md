@@ -114,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/3f47a6bf7580b83b05588b6e73e79a22a923a5de/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/36850592529cbf7ebe3ca737e1fa0a73926fafcf/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
-This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/3f47a6bf7580b83b05588b6e73e79a22a923a5de/nilf.units.json)
+This revision uses Hivemind's kernel builders, lazy choices, graph queries,
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/36850592529cbf7ebe3ca737e1fa0a73926fafcf/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 3f47a6bf7580b83b05588b6e73e79a22a923a5de
+  git -C ../exec-nilf checkout --detach 36850592529cbf7ebe3ca737e1fa0a73926fafcf
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -231,20 +231,42 @@ graph keeps intermediate values available for inspection.
 
 ### Write the trail in NIL
 
-The [Ny author](tools/author_trail.ny) generates the same 65-byte
-Hivemind function that Matrix includes to position the stone steps.
-It takes a snapshot, moves one literal and takes another. The driver
-temporarily loads both versions in each scratchpad. Run the second
-command to compile the author with LLVM.
+The [four terrain functions](tools/terrain_kernels.ny) each have two uses.
+Call `centerline(44)` to get 168. Call `build_centerline("erosion")` to
+get an editable graph built from that same expression.
+
+```ny
+@signature(trail)
+@kernel(build_centerline)
+pub fn centerline(depth: i32) -> i32
+    return 164 + (depth - 43) * 4
+end fn
+```
+
+The [Ny author](tools/author_trail.ny) writes two private declarations
+for Matrix and Ny, plus one public module shared by all three languages.
+It moves the trail origin from 164 to 180 in a second snapshot. Run
+the first command on the VM or the second with LLVM.
 
 ```sh
 python3 -I tools/author_trail.py
 python3 -I tools/author_trail.py --native
 ```
 
-At the same coordinate each time, the distance to the path changes
-from 16 to 0 and back to 16. Each walk keeps its VM alive. The driver
-leaves the terrain files untouched. See [ADR 0036](docs/adr/0036-nil-trail.md).
+The driver checks all 356 bytes against the host-generated files. A
+[NIL comparison](tools/compare_kernels.ny) then calls the fresh graphs
+and scalar functions at 641 coordinates. Each live walk starts with
+these generated graphs. At one fixed coordinate the distance to the
+path changes from 16 to 0 and back to 16 without restarting the VM.
+The driver leaves the terrain files untouched. See [ADR 0037](docs/adr/0037-terrain-kernels.md).
+
+To measure how the annotations affect ordinary calls, run
+`sh tools/profile_kernels.sh`. The [sweep](tools/terrain_cost.ny) runs the
+same 641 coordinates with plain functions, with the writer imported and
+with all four builders available. It checks the result and compares VM
+work in the last two runs. On Linux the builders added 9,152 bytes to the
+authoring program and zero instructions to the scalar sweep. The scene
+only consumes the generated graphs.
 
 ### Check every graph probe
 
