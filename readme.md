@@ -47,12 +47,13 @@ for its distance from the path. It also skips clearance calculations where
 a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
 records the change and the before-and-after measurements.
 
-The [function profiler](docs/terrain.md#profile-the-drawing-loop) led
-back to the rectangle graph. Hivemind now calls a Matrix library
-function to fill each clipped row in one checked operation. The default
-frame fell from 95,497,697 to 65,279,583 VM instructions, a 31.6%
-reduction with identical pixels. [Reproduce the comparison](docs/adr/0041-checked-fills.md)
-with the pinned SDK.
+The [function profiler](docs/terrain.md#profile-the-drawing-loop) showed
+that a one-pixel-wide mountain column still needed a call for every row.
+Hivemind now sends the whole clipped rectangle to a Matrix library
+function in one call. The desktop reference frame fell from 65,279,583
+to 48,016,137 VM instructions, a further 26.4% reduction. The mobile
+module keeps its portable loop. [Swap the two implementations live](docs/adr/0042-checked-rows.md)
+and check that every pixel stays the same.
 
 The [motion profiler](docs/terrain.md#profile-the-animation) traced the
 cost of writing checked drawing records to the foreground scan. Flushing
@@ -116,12 +117,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/dec60f0368d4c6422fbfcfd9e02537eae8b90f40/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/6608b0cc6c5f313e3746a5c1eb7be635809ca775/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/dec60f0368d4c6422fbfcfd9e02537eae8b90f40/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/6608b0cc6c5f313e3746a5c1eb7be635809ca775/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -140,7 +141,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach dec60f0368d4c6422fbfcfd9e02537eae8b90f40
+  git -C ../exec-nilf checkout --detach 6608b0cc6c5f313e3746a5c1eb7be635809ca775
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )

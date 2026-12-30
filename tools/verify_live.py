@@ -63,13 +63,16 @@ def text_edit(path, old, new):
     temporary.replace(path)
 
 
+def graph_source(path):
+    return Source(path, compiler=BIN / "nilcompiler", assembler=BIN / "nilassembler",
+                  includes=(path.parent, STDLIB))
+
+
 def graph_edit(path, function, old, new):
-    source = Source(path, compiler=BIN / "nilcompiler", assembler=BIN / "nilassembler",
-                    includes=(path.parent, STDLIB))
-    return source.edit_literal(function, old, new)
+    return graph_source(path).edit_literal(function, old, new)
 
 
-def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, production=False):
+def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, production=False, fills=False):
     scene = root / "code/terrain"
     shutil.copytree(ROOT / "code/terrain", scene)
     entry = scene / "main.hvb"
@@ -137,7 +140,10 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
         seed, camera, scale = inputs
         data = read_frame(frame, scale)
         digest = hashlib.sha256(data).hexdigest()
-        if digest in seen and not (retained and digest == seen[-1]):
+        if fills and previous is not None:
+            if data != previous:
+                raise AssertionError(f"Swapping the rectangle graph changed the image for {label}")
+        elif digest in seen and not (retained and digest == seen[-1]):
             raise AssertionError(f"Repeated frame for {label}")
         if generation == 1 and scale == 1 and digest != FRAMES[seed, camera]:
             raise AssertionError(f"Live frame differs from the reference for {inputs}")
@@ -162,6 +168,23 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
             flush=True,
         )
         return reference
+
+    def change_fills():
+        original = graph_source(entry)
+        portable = graph_source(scene / "landscape.hvb").graph_declaration("box")
+        for generation, label, declaration in (
+            (2, "portable row loop", portable),
+            (3, "restored rectangle", original.graph_declaration("box")),
+        ):
+            candidate = graph_source(entry).replace_graph("box", declaration)
+            if not original.same_except(candidate, "box"):
+                raise AssertionError("The edit changed another declaration")
+            # The two renderers must agree. Require an actual new file so a
+            # missed write cannot be mistaken for byte-identical output.
+            frame.unlink()
+            verify_frame(generation, label, candidate)
+        if entry.read_bytes() != bytes(original):
+            raise AssertionError("Restoring the rectangle did not restore the original source")
 
     def change_inputs():
         # Wait for each complete image before requesting the next run. A new
@@ -330,7 +353,9 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
         ) as session,
     ):
         verify_frame(1, "original")
-        if state:
+        if fills:
+            change_fills()
+        elif state:
             change_state()
         elif rerun:
             change_inputs()
@@ -366,7 +391,9 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
     counters = re.findall(r"Stillwater frame (\d+) generation (\d+) run (\d+)", transcript)
     if counters != frame_log or session.status != 0:
         raise AssertionError(f"Frame state or shutdown was lost.\n{transcript[-3000:]}")
-    if state:
+    if fills:
+        print("Both rectangle graphs produced identical frames and restored the original source.")
+    elif state:
         print("Verified six frames, four generations and atomic tuning of the Ny ridge offset.")
     elif rerun:
         print("Verified two generations with three runs each, including probe re-arming and new inputs.")
@@ -390,17 +417,20 @@ def main():
     scenario.add_argument(
         "--rerun", action="store_true", help="check input-only runs and a code edit in two generations"
     )
+    scenario.add_argument(
+        "--fills", action="store_true", help="swap in the portable loop and restore the desktop rectangle live"
+    )
     parser.add_argument("--calls", type=Path, help="only verify calls in a text NIL artifact")
     parser.add_argument("--timeout", type=float, default=180, help="maximum seconds per live frame")
     args = parser.parse_args()
     if args.calls:
         verify_calls(args.calls)
         return
-    if not args.state and not hasattr(Source, "edit_literal"):
+    if not args.state and not args.fills and not hasattr(Source, "edit_literal"):
         parser.error("The live check needs Source.edit_literal. Rebuild the README's pinned Djinn package.")
     with tempfile.TemporaryDirectory(prefix="stillwater live ") as directory:
         verify_live(Path(directory), args.native, args.timeout, args.djinn, args.rerun,
-                    args.state, production=args.production)
+                    args.state, production=args.production, fills=args.fills)
 
 
 if __name__ == "__main__":

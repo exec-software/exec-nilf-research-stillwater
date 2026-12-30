@@ -104,8 +104,7 @@ def fill(p, offset, count, color):
     check(written)
 
 
-@fn(share_literals=True)
-def box(p: "array<i32>", x, y, w, h, c):
+def clipped_box(x, y, w, h):
     left = (x < 0).select(0, x)
     end_x, end_y = x + w, y + h
     right = (end_x > W).select(W, end_x)
@@ -113,7 +112,22 @@ def box(p: "array<i32>", x, y, w, h, c):
     first = (y < 0).select(0, y)
     width = right - left
     branch(width <= 0, lambda: ret())
+    return left, first, width, bottom
 
+
+@fn(share_literals=True)
+def box(p: "array<i32>", x, y, w, h, c):
+    left, first, width, bottom = clipped_box(x, y, w, h)
+    branch(bottom <= first, lambda: ret())
+    check(call("nil::std::collections::try_fill_rows",
+               p, first * W + left, width, bottom - first, W, c))
+
+
+# The pinned mobile runtime and its Matrix library only know try_fill_range.
+# Resolve the same calls to this declaration in the shared landscape module.
+@fn(name="box", share_literals=True)
+def landscape_box(p: "array<i32>", x, y, w, h, c):
+    left, first, width, bottom = clipped_box(x, y, w, h)
     with span(first, bottom, hoist_literals=True) as row:
         fill(p, row * W + left, width, c)
 
@@ -953,6 +967,17 @@ def check_clipping():
     check(rows[W - 3] == 81)
     check(rows[W - 1] == 81)
     check(rows[W] == 0)
+    # Two clipped rows, with a full stride between the two changed spans.
+    box(rows, -1, -1, 3, 3, 42)
+    box(rows, 0, H, W, 1, 99)
+    box(rows, 0, 1, W, 0, 99)
+    check(rows[0] == 42)
+    check(rows[1] == 42)
+    check(rows[2] == 0)
+    check(rows[W - 1] == 81)
+    check(rows[W] == 42)
+    check(rows[W + 1] == 42)
+    check(rows[W + 2] == 0)
 
 
 @test("Palette interpolation preserves channels and both endpoints")
@@ -974,9 +999,11 @@ def check_header():
     check(header[17].cast("i32") == 32)
 
 
-drawing = (
-    blend, box, atmosphere, bird, ranges, column, fir, lookout, elevation, reflection, terrain, sail,
-)
+def drawing(rectangle):
+    return (blend, rectangle, atmosphere, bird, ranges, column, fir, lookout, elevation,
+            reflection, terrain, sail)
+
+
 dependencies = (
     link("nil.std.core"), link("nil.std.system"), link("nil.std.collections"),
     link("nil.std.io"), link("contours"), link("waves"), link("erosion"), link("relief"),
@@ -984,7 +1011,7 @@ dependencies = (
 program = [
     module("stillwater"),
     *dependencies,
-    unit(frames, *drawing, tga_header, save, render, main, check_elevation, check_clipping,
+    unit(frames, *drawing(box), tga_header, save, render, main, check_elevation, check_clipping,
          check_palette, check_header),
 ]
 
@@ -993,7 +1020,7 @@ sources = {
     "fold.hvb": bytes(phase),
     "trail.hvb": bytes(centerline),
     "main.hvb": unit(*program),
-    "landscape.hvb": unit(module("landscape"), *dependencies, unit(*drawing, paint, stage, stroke, motion)),
+    "landscape.hvb": unit(module("landscape"), *dependencies, unit(*drawing(landscape_box), paint, stage, stroke, motion)),
 }
 
 
