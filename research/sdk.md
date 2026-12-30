@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/4e302a35481e5931f8a094fbf257f626bba1170d)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/31287b1b637ee8a29bfae1928de632ea32160107)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -376,6 +376,47 @@ ordinal. The [pixel check](../tools/motion_pixel.ny) stamps both
 buffers with the mobile rasterizer. It requires the same color to
 move from `(378, 170)` to `(378, 171)`, every other pixel to match
 and identical stroke lists on ticks 2 and 4.
+
+### Trace a returned row
+
+Run `python3 -I tools/check_motion.py --returns --details`. This adds
+`probe_returns=True` to the arithmetic session above. The wrapper now
+calls `stroke_coordinate(value, width)` once for the row and once
+for the column. Each call returns `(value + width) - width`. At
+`stroke` both calls have finished. The same return instruction
+produced both results.
+
+```python
+trace = edited["differences"][0]["explanation"]
+origin, = trace["origins"]
+assert origin["argument"] == {"slot": 4, "before": 8, "after": 8,
+                              "op": "call", "kind": "same_source"}
+returned = origin["returned"]
+assert returned["site"] == {"file": "landscape.hvb", "function": "stroke_coordinate", "id": 5}
+assert returned["root"] == 4
+operand, = returned["operands"]
+assert operand["path"] == [1, 3, 4]
+assert operand["argument"] == {"slot": 0, "before": 5, "after": 5,
+                               "op": "param", "kind": "same_source"}
+outer, = operand["upstream"]
+assert outer["caller"]["function"] == "motion" and outer["caller"]["id"] == 159
+assert (outer["argument"]["before"], outer["argument"]["after"]) == (80, 570)
+```
+
+The `stroke` call takes its fifth argument from call 8 in
+`forward_stroke`. Inside `stroke_coordinate`, parameter 1 reaches
+addition 3 and subtraction 4, which supplies return 5. Its first
+argument came from parameter 5 in `forward_stroke`. The later call
+9 supplies the column.
+
+A separate probe at subtraction 4 observed 858, 826 and 838 visits.
+In frame two, stroke 293 corresponds to coordinate visits 585 and 586.
+On visit 585 the row changed from 170 to 171. On visit 586 the
+column stayed at 378. The width stayed at 1 for both calls.
+Restoring the graph matched all 2,522 coordinate visits. The live
+checker needs only the original stroke probe. Run
+`python3 -I tools/verify_motion.py --returns` for the native pixel
+comparison.
 
 ## Author a function
 

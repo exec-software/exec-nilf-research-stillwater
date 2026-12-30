@@ -83,6 +83,27 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
                                                 explanation=explanation))
 
+    def test_earlier_coordinate_call_supplies_the_row(self):
+        path = ROOT / "code/terrain/landscape.hvb"
+        original = path.read_bytes()
+        report = self.check_motion("--returns", "--details")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual((report["compared"], report["difference_count"]), (1261, 1))
+        upstream = dict(caller=dict(file=path.name, function="motion", id=159),
+                        argument=dict(kind="rewired", slot=4, before=80, after=570, op="binary", operator="+"))
+        # Call 9 returns the column from the same helper after call 8 returned the row.
+        argument = dict(slot=0, before=5, after=5, op="param", kind="same_source")
+        operand = dict(id=1, op="param", kind="value_changed", path=[1, 3, 4],
+                       argument=argument, upstream=[upstream])
+        site = dict(file=path.name, function="stroke_coordinate", id=5)
+        returned = dict(site=site, root=4, operands=[operand])
+        earlier = dict(slot=4, before=8, after=8, op="call", kind="same_source")
+        origin = dict(id=5, op="param", path=[5, 8], argument=earlier, returned=returned)
+        caller = dict(file=path.name, function="forward_stroke", id=10)
+        explanation = dict(status="traced", caller=caller, origins=[origin])
+        self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
+                                                actual=171, explanation=explanation))
+
     def test_one_fleck_in_one_frame(self):
         report = self.check_motion("--details")
         self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
