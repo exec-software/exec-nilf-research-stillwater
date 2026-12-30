@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/4f02123b7e85c94e33dc6f5f8420c5567d48dfc0)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/04a8548e40a85ed34614854c18ab88c825875f51)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -538,6 +538,25 @@ Each `.v` access is a distinct read or write. Passing a cell forwards the
 reference. `Graph` exposes the same primitives with explicit handles and
 regions. Use `call` for a returned value and `invoke` to discard a result.
 The checker rejects a binding of a void call before code generation.
+
+### Trace a counted loop
+
+In [`save`](../tools/sculpt.py), the SDK traces one copy of the
+following body. NIL copies the 18 header bytes at runtime. The next
+two spans nest to write the rows and columns at the requested scale.
+
+```python
+with span(0, 18) as i:
+    out[i] = header[i]
+```
+
+Import `span` from `hive` and use it inside an `@fn` body. The stop
+bound is exclusive and can be a graph value such as the image width.
+Use the decorator form when the loop deserves its own name in a
+profile. In `motion`, `@span(0, current()(340), hoist_literals=True)`
+on `def fleck(i)` keeps the iteration limit editable and attributes
+the body to `fleck`. Regenerate source maps after editing the builder
+even when all graph bytes match. See [ADR 0035](../docs/adr/0035-sdk-spans.md).
 
 ## Structured values and tests
 

@@ -30,6 +30,7 @@ from hive import (
     reload_run,
     ret,
     show,
+    span,
     state,
     test,
     tuple_,
@@ -44,21 +45,6 @@ W, H = 512, 288
 GRID_ROWS, GRID_MARGIN, GRID_STEP = 118, 32, 8
 # The visit bounds cover the viewport and an off-screen margin on each side.
 MAX_SAMPLES = GRID_ROWS * ((W + 2 * GRID_MARGIN + GRID_STEP - 1) // GRID_STEP)
-
-
-# These helpers trace one body. The loop counter and branch live in the graph.
-def span(start, stop, step=1, *, hoist_literals=False):
-    def emit(body):
-        cursor = cell(start)
-
-        @loop(hoist_literals=hoist_literals)
-        def advance():
-            i = cursor.v
-            break_if(i >= stop)
-            body(i)
-            cursor.v = i + step
-
-    return emit
 
 
 def when(condition):
@@ -551,17 +537,14 @@ def save(p: "array<i32>", path: str, scale, out: "array<u8>"):
     width, height = scale * W, scale * H
     header = tga_header(width, height)
 
-    @span(0, 18)
-    def copy_header(i):
+    with span(0, 18) as i:
         out[i] = header[i]
 
-    @span(0, height)
-    def rows(y):
+    with span(0, height) as y:
         offset = (y // scale) * W
         start = 18 + y * width * 3
 
-        @span(0, width)
-        def columns(x):
+        with span(0, width) as x:
             c = p[offset + x // scale]
             i = start + x * 3
             out[i] = (c % 256).cast("u8")

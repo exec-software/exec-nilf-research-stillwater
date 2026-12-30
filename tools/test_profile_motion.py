@@ -102,6 +102,25 @@ class MotionOrigins(unittest.TestCase):
             self.assertFalse(self.output.exists())
         return result
 
+    def test_span_origins(self):
+        files = {p.name: p.read_bytes() for p in TERRAIN.glob("*.hvb")}
+        maps = self.profile.generator_maps(TERRAIN, files)
+        tree = ast.parse(self.builder)
+        fleck = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "fleck")
+        named = maps[LANDSCAPE].find(BUILDER.as_posix(), fleck.body[0].lineno,
+                                    function="motion", helper="fleck")
+        self.assertGreater(named["total"], 0)
+
+        # Each inline loop belongs to its own with statement in save.
+        save = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "save")
+        lines = {n.lineno for n in ast.walk(save) if isinstance(n, ast.With)}
+        self.assertEqual(len(lines), 3)
+        loops = [maps["main.hvb"].locate("save", node["id"])
+                 for node in self.source(TERRAIN / "main.hvb").nodes("save") if node["name"] == "g_loop"]
+        self.assertEqual({p["line"] for p in loops}, lines)
+        for point in loops:
+            self.assertEqual((point["path"], point["helper"]), (BUILDER.as_posix(), "save"))
+
     def test_live_comparison_joins_each_revision_to_its_builder(self):
         report = json.loads(self.cli(
             "--by-origin", "--baseline", self.baseline, "--baseline-origins", self.sidecar,
