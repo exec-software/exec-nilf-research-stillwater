@@ -36,6 +36,12 @@ A graph assigns each operation a stable number. A probe can follow that
 operation across edits. The compiler reads the binary `.hvb` sources
 in [the terrain module](code/terrain/) directly.
 
+The generator uses Hivemind’s [`span` loops](research/sdk.md#trace-a-counted-loop)
+in 28 places. The profiler still names the water loop `fleck`, while
+the TGA writer uses three short inline loops. Python traces each body
+once. NIL runs the iterations. [ADR 0035](docs/adr/0035-sdk-spans.md)
+records how we verified that all five graphs stayed byte-identical.
+
 The renderer checks whether a row can contain steps before asking Matrix
 for its distance from the path. It also skips clearance calculations where
 a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
@@ -108,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/2f37ee544f024a1e7755dca467ac8c36732cf6a8/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/6c84c3f74d8598a6b41fc963a8fd57a09212c9e6/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/2f37ee544f024a1e7755dca467ac8c36732cf6a8/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/6c84c3f74d8598a6b41fc963a8fd57a09212c9e6/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 2f37ee544f024a1e7755dca467ac8c36732cf6a8
+  git -C ../exec-nilf checkout --detach 6c84c3f74d8598a6b41fc963a8fd57a09212c9e6
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
