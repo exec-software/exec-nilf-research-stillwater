@@ -89,13 +89,15 @@ class Scratchpads(unittest.TestCase):
             raise unittest.SkipTest("Build the Stillwater SDK before testing scratchpads")
         sys.path.insert(0, str(hive_path(cls.sdk)))
 
-    def test_nil_authored_inline_trail(self):
+    def test_nil_authored_terrain(self):
         from author_trail import generate, verify
 
-        original, shifted = generate(self.sdk)
-        self.assertEqual(original, (TERRAIN / "trail.hvb").read_bytes())
-        self.assertNotEqual(original, shifted)
-        self.assertEqual(dict(verify(self.sdk, original, shifted)),
+        terrain, shifted = generate(self.sdk)
+        self.assertEqual(set(terrain), {"trail.hvb", "fold.hvb", "contours.hvb"})
+        for name, graph in terrain.items():
+            self.assertEqual(graph, (TERRAIN / name).read_bytes())
+        self.assertNotEqual(terrain["trail.hvb"], shifted)
+        self.assertEqual(dict(verify(self.sdk, terrain, shifted)),
                          {name: (16, 0, 16) for name in ENTRIES})
 
     def test_terrain(self):

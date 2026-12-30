@@ -42,11 +42,12 @@ def readings(event, step):
     return tuple(map(int, lines))
 
 
-def open_walk(sdk, name, *, profile=False, probe_limit=None):
+def open_walk(sdk, name, *, profile=False, probe_limit=None, graphs=None):
     from hive import LiveBuffer
 
-    files = {key: (TERRAIN / key).read_bytes() for key in
-             ("relief.ny", "erosion.matrix", "waves.ny", "contours.hvb", "fold.hvb", "trail.hvb")}
+    files = {key: (TERRAIN / key).read_bytes() for key in ("relief.ny", "erosion.matrix", "waves.ny")}
+    for key in ("contours.hvb", "fold.hvb", "trail.hvb"):
+        files[key] = (TERRAIN / key).read_bytes() if graphs is None else graphs[key]
     files[name] = probe(name)
     # Ordinary walks can still compare counts against the previous SDK.
     options = {}
