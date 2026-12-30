@@ -37,7 +37,7 @@ operation across edits. The compiler reads the binary `.hvb` sources
 in [the terrain module](code/terrain/) directly.
 
 The generator uses Hivemind’s [`span` loops](research/sdk.md#trace-a-counted-loop)
-in 28 places. The profiler still names the water loop `fleck`, while
+for rows and terrain samples. The profiler names the water loop `fleck`, while
 the TGA writer uses three short inline loops. Python traces each body
 once. NIL runs the iterations. [ADR 0035](docs/adr/0035-sdk-spans.md)
 records how we verified that all five graphs stayed byte-identical.
@@ -47,10 +47,12 @@ for its distance from the path. It also skips clearance calculations where
 a pine cannot grow. [ADR 0007](docs/adr/0007-short-circuit-terrain.md)
 records the change and the before-and-after measurements.
 
-The [function profiler](docs/terrain.md#profile-the-drawing-loop) showed
-that drawing rectangles used 61% of the VM instructions in the default
-scene. Specializing the eleven-pixel rows cut the frame from 117,952,193
-to 103,348,543 instructions and produced the same image byte for byte.
+The [function profiler](docs/terrain.md#profile-the-drawing-loop) led
+back to the rectangle graph. Hivemind now calls a Matrix library
+function to fill each clipped row in one checked operation. The default
+frame fell from 95,497,697 to 65,279,583 VM instructions, a 31.6%
+reduction with identical pixels. [Reproduce the comparison](docs/adr/0041-checked-fills.md)
+with the pinned SDK.
 
 The [motion profiler](docs/terrain.md#profile-the-animation) traced the
 cost of writing checked drawing records to the foreground scan. Flushing
@@ -114,12 +116,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/84b6d90311cde2475809fd8936881de403af1120/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/dec60f0368d4c6422fbfcfd9e02537eae8b90f40/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/84b6d90311cde2475809fd8936881de403af1120/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/dec60f0368d4c6422fbfcfd9e02537eae8b90f40/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +140,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 84b6d90311cde2475809fd8936881de403af1120
+  git -C ../exec-nilf checkout --detach dec60f0368d4c6422fbfcfd9e02537eae8b90f40
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
