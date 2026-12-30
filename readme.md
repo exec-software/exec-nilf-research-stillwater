@@ -14,7 +14,7 @@ favorite lake. The loop above comes from the app’s Hivemind graph.
 You can also [profile a live change to the water](docs/terrain.md#profile-the-animation)
 without changing the artwork on disk.
 
-[Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) ·
+[Build the toolchain](#build-the-toolchain) · [Render a frame](#render-a-frame) · [Try moonlight](#try-moonlight) ·
 [Edit the landscape](#edit-the-landscape) · [Android](mobile/readme.md) · [Hivemind SDK](research/sdk.md) ·
 [Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
@@ -114,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/36850592529cbf7ebe3ca737e1fa0a73926fafcf/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/87b8946290221d8bb211887e2a5c6cf9b8d55bb2/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/36850592529cbf7ebe3ca737e1fa0a73926fafcf/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/87b8946290221d8bb211887e2a5c6cf9b8d55bb2/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 36850592529cbf7ebe3ca737e1fa0a73926fafcf
+  git -C ../exec-nilf checkout --detach 87b8946290221d8bb211887e2a5c6cf9b8d55bb2
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -267,6 +267,43 @@ with all four builders available. It checks the result and compares VM
 work in the last two runs. On Linux the builders added 9,152 bytes to the
 authoring program and zero instructions to the scalar sweep. The scene
 only consumes the generated graphs.
+
+### Try moonlight
+
+![Stillwater’s moonlight palette with a blue sky and bright lake reflections](artifacts/moonlight.png)
+
+The [Ny palette author](tools/author_palette.ny) writes a single color
+channel calculation. The compiler expands three calls to it into the
+`blend` graph used by the scene. The author saves that declaration,
+then extends its result to turn a warm sunset into blue moonlight.
+
+```sh
+python3 -I tools/author_palette.py
+work="$(mktemp -d)"
+python3 -I tools/author_palette.py --native --frames "$work/gallery"
+```
+
+The first command runs a small live test of 213 colors. The second
+compiles the author with LLVM and runs the complete scene in one VM.
+It writes `daylight.tga`, `moon.tga` and a frozen `moon/` source directory
+inside a new gallery. The [driver](tools/author_palette.py) restores
+daylight and checks every byte of the original frame. The project
+files stay untouched.
+
+To compile the frozen scene independently, use the same SDK.
+
+```sh
+moon="$work/gallery/moon"
+"$NIL_SDK/nilcompiler" --quiet --native --no-stdlib --sdk-path "$NIL_SDK/nilstd" \
+  -I "$moon" "$moon/main.hvb" -o "$work/replay"
+"$work/replay" "$work/replay.tga"
+cmp "$work/replay.tga" "$work/gallery/moon.tga"
+```
+
+The ordinary daylight blend now reuses a factor three times in each
+channel. That saved 42,516 instructions in the seed-37 atmosphere pass.
+[ADR 0038](docs/adr/0038-live-palette.md) describes the test and why
+the warm animation loop has a different cost.
 
 ### Check every graph probe
 
