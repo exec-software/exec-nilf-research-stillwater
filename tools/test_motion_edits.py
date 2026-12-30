@@ -23,6 +23,14 @@ class MotionEdits(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("--flecks", result.stderr)
 
+    def test_calculated_row_requires_its_own_scene(self):
+        for option, value in (("--flecks", "0"), ("--baseline", "prior.hvb"), ("--gif", "loop.gif")):
+            with self.subTest(option=option):
+                result = subprocess.run([sys.executable, "-I", ROOT / "tools/verify_motion.py",
+                                         "--arithmetic", option, value], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--arithmetic uses a fixed scene", result.stderr)
+
     def sdk(self):
         try:
             sdk = sdk_root()

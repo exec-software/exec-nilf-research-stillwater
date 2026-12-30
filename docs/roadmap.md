@@ -19,6 +19,7 @@ Updated December 28, 2026.
 | All water strokes | [ADR 0029](adr/0029-all-water-strokes.md) compares 1,261 visits per revision, locates one changed input at frame two, hit 293, and matches every visit after restore. |
 | Stroke caller | [ADR 0030](adr/0030-stroke-caller.md) follows the changed row through call 159 in `motion` and checks the rewired argument against both source snapshots. |
 | Forwarded row | [ADR 0031](adr/0031-forwarded-stroke.md) routes all 40 calls through one helper and follows its unchanged parameter back to the edited argument in `motion`. |
+| Calculated row | [ADR 0032](adr/0032-calculated-row.md) follows a changed row through two arithmetic operations and excludes the unchanged stroke width. |
 | Desktop and headless preview | One Djinn session refreshes a Tk window or emits JSON frame records. The viewer preserves the last frame and shows diagnostics until the edit is repaired. |
 | Live rendering | Frame boundaries allow updates while retaining the VM process and the frame counter. The live verifier edits all three languages in a temporary source copy. |
 | Frame comparison | [ADR 0010](adr/0010-frame-comparison.md) covers the draggable reference, pixel map and headless bounds. The sail edit changed four logical pixels in the seven-generation test. |

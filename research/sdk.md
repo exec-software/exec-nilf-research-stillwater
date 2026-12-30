@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d96213d6b49e634a450fca9570d054591adef295)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/4e302a35481e5931f8a094fbf257f626bba1170d)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -336,6 +336,46 @@ nodes numbered 8 have distinct roles. One calls `stroke` inside
 `forward_stroke`, the other reads the row inside `stroke`. Keep the
 function name with each ID. The checker verifies both connections
 against the source snapshots without advancing another tick.
+
+### Trace a calculated row
+
+Run `python3 -I tools/check_motion.py --arithmetic --details`.
+This variation uses the same 40 outer calls. In the private helper,
+the fifth argument to `stroke` now comes from `(y + width) - width`.
+Enable `probe_arithmetic=True` along with `caller_depth=2`,
+`probe_caller=True` and `probe_stream=True` for both revisions.
+
+```python
+trace = edited["differences"][0]["explanation"]
+assert trace["caller"] == {"file": "landscape.hvb", "function": "forward_stroke", "id": 10}
+origin, = trace["origins"]
+assert origin["argument"] == {"slot": 4, "before": 9, "after": 9,
+                              "kind": "same_source", "op": "binary", "operator": "-"}
+operand, = origin["operands"]
+assert operand["kind"] == "value_changed" and operand["path"] == [5, 8, 9]
+outer, = operand["upstream"]
+assert outer["caller"]["function"] == "motion" and outer["caller"]["id"] == 159
+assert (outer["argument"]["before"], outer["argument"]["after"]) == (80, 570)
+```
+
+Parameter 5 feeds addition 8 and subtraction 9 in `forward_stroke`.
+Parameter 6 feeds both operations too. A separate probe at the
+subtraction found 18 distinct widths across the three frames.
+On visit 293 of frame two the width stayed at 1, the row went from
+170 to 171 and the sum went from 171 to 172. Only the row belongs
+in `operands`. The checker verifies the expression directly against
+the helper graph and requires the same helper in both revisions.
+
+To check what reaches the screen, run
+`python3 -I tools/verify_motion.py --arithmetic`. It compiles the
+original and edited graphs into one native program and gives each
+its own stage, mask and drawing buffer. At tick 3 the drawing change
+is command 167 of 277. The live probe counted 413 visits including
+strokes rejected before drawing, which explains the different
+ordinal. The [pixel check](../tools/motion_pixel.ny) stamps both
+buffers with the mobile rasterizer. It requires the same color to
+move from `(378, 170)` to `(378, 171)`, every other pixel to match
+and identical stroke lists on ticks 2 and 4.
 
 ## Author a function
 
