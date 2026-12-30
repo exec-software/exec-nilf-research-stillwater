@@ -1,9 +1,15 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/bc96d971555fa7d2ccfca2bcf122f08cfa848f57)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/9b1b7d8292795de6f6d48a8b4daaf9da74c9ae64)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
+
+The [production preview](../docs/adr/0040-production-reload.md) passes
+`production=True` to `LiveSession` through Djinn. The [palette driver](../tools/author_palette.py)
+does the same for `LiveBuffer`. Both require a compiler that emits
+`nil.dependencies.v1` and an SDK host that confirms the mode on startup.
+Keep the default for edits that should also check test bodies.
 
 The [live motion experiment](../docs/terrain.md#profile-the-animation)
 uses `vm.profile(frames=120, group="function", paired=True)` to compare the same

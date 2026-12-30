@@ -114,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/88fb0dd660a75bad64ab89d792da667129cae7f7/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/84b6d90311cde2475809fd8936881de403af1120/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/88fb0dd660a75bad64ab89d792da667129cae7f7/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/84b6d90311cde2475809fd8936881de403af1120/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 88fb0dd660a75bad64ab89d792da667129cae7f7
+  git -C ../exec-nilf checkout --detach 84b6d90311cde2475809fd8936881de403af1120
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -522,6 +522,17 @@ fails, the viewer keeps the last completed frame visible. For a single
 frame and a JSON digest without a display, run
 `python3 -I tools/preview.py --headless --frames 1`.
 
+For faster edits, run `python3 -I tools/preview.py --production`.
+The watcher gets the program and file digests from the same checked
+compile. Production builds omit test bodies from type checking. The
+default preview checks those too. The palette driver uses production
+mode for both its color tests and its live scene.
+
+Run `python3 -IB tools/benchmark_reload.py --pairs 6` to compare watcher
+time and child CPU before rendering. The [benchmark](docs/adr/0040-production-reload.md)
+checks both modes against the same program bytes, input digests, probe
+location and VM packets.
+
 Press **Play seeds** or Space over the landscape to walk the seeds in
 one VM. Pause stops further requests and lets a pending render finish.
 The [headless playback example](docs/terrain.md#play-the-seeds) records
@@ -639,6 +650,7 @@ python3 -I tools/test_motion_colors.py
 python3 -I tools/test_motion_edits.py
 python3 -I tools/verify_render.py --bundle .execute/djinn-void/stillwater/stillwater
 python3 tools/verify_live.py --djinn --native
+python3 tools/verify_live.py --djinn --production --native
 python3 tools/verify_live.py --rerun --djinn --native
 python3 tools/verify_live.py --state --djinn --native
 ```
