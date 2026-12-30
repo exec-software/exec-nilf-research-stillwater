@@ -36,6 +36,29 @@ The sweep exercises negative, zero and positive coordinates. It is a
 sample of the input domain. The two larger drawing graphs use operations
 outside the integer subset and continue to use the host builder.
 
+## Cost of ordinary calls
+
+The [profile script](../../tools/profile_kernels.sh) keeps the signature
+accessor, source paths and input range fixed. It varies the writer import
+and kernel annotations separately. Each executable sums the four scalar
+results at each coordinate. No builder runs in this measurement.
+
+The writer originally imported whole I/O and text packages. Loading only
+the codec and string utilities reduced the annotated sweep from 614,839
+to 417,450 bytes of binary NIL. With the smaller writer the results on
+x86-64 Linux were
+
+| Sweep | Binary NIL bytes | VM instructions |
+| --- | ---: | ---: |
+| Scalar functions | 4,991 | 76,297 |
+| Writer imported | 408,298 | 76,311 |
+| Four builders available | 417,450 | 76,311 |
+
+The import has a measurable startup and image-size cost. Keep the writer
+in tooling so the scene loads the three generated files directly. The
+script checks equal results and equal counters for the latter two runs.
+Sizes and absolute counts can change with the SDK.
+
 ## Verification
 
 With the [matching SDK](../../readme.md#build-the-toolchain), run
@@ -45,6 +68,7 @@ python3 -I tools/sculpt.py --check
 python3 -I tools/author_trail.py
 python3 -I tools/author_trail.py --native
 python3 -I tools/test_scratch.py
+sh tools/profile_kernels.sh
 ```
 
 Expect 65 trail bytes, 73 fold bytes and 218 contour bytes. Each route
