@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/de4995fc7fbf2b3a1319de5282453e51301824a4)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/2d53f7e49637ecd62fb13bb82280a65cfc37a020)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 

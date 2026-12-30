@@ -114,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/6c84c3f74d8598a6b41fc963a8fd57a09212c9e6/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/3f47a6bf7580b83b05588b6e73e79a22a923a5de/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/6c84c3f74d8598a6b41fc963a8fd57a09212c9e6/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/3f47a6bf7580b83b05588b6e73e79a22a923a5de/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 6c84c3f74d8598a6b41fc963a8fd57a09212c9e6
+  git -C ../exec-nilf checkout --detach 3f47a6bf7580b83b05588b6e73e79a22a923a5de
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -228,6 +228,23 @@ files and 264 outside a source file (`<vm>`). Look at `step.hvb`,
 `step.ny` and `step.matrix` for the difference. The Hivemind entry
 uses 47 instructions, while Ny and Matrix each use 23. The Hivemind
 graph keeps intermediate values available for inspection.
+
+### Write the trail in NIL
+
+The [Ny author](tools/author_trail.ny) generates the same 65-byte
+Hivemind function that Matrix includes to position the stone steps.
+It takes a snapshot, moves one literal and takes another. The driver
+temporarily loads both versions in each scratchpad. Run the second
+command to compile the author with LLVM.
+
+```sh
+python3 -I tools/author_trail.py
+python3 -I tools/author_trail.py --native
+```
+
+At the same coordinate each time, the distance to the path changes
+from 16 to 0 and back to 16. Each walk keeps its VM alive. The driver
+leaves the terrain files untouched. See [ADR 0036](docs/adr/0036-nil-trail.md).
 
 ### Check every graph probe
 
