@@ -67,7 +67,7 @@ def check_ramps(sdk, daylight, moon):
     colors = [reference(*ramp, i) for ramp in RAMPS for i in range(ramp[2] + 1)]
     night = [((b // 2) << 16) + ((3 * g // 4) << 8) + r
              for r, g, b in (color.to_bytes(3, "big") for color in colors)]
-    with LiveBuffer("ramp.hvb", {"ramp.hvb": unit(daylight, main)}, sdk=sdk,
+    with LiveBuffer("ramp.hvb", {"ramp.hvb": unit(daylight, main)}, sdk=sdk, production=True,
                     stdout_limit=4096) as live:
         def check(event, expected):
             if (event.get("exitCode") != 0 or event["pid"] != live.vm.pid or
@@ -97,7 +97,7 @@ def render(sdk, daylight, moon, folder, *, skies=False):
     folder.mkdir()
     with tempfile.TemporaryDirectory(prefix="stillwater live ") as scratch:
         output = Path(scratch) / "frame.tga"
-        with LiveBuffer("main.hvb", files, sdk=sdk, includes=[sdk / "nilstd"],
+        with LiveBuffer("main.hvb", files, sdk=sdk, production=True, includes=[sdk / "nilstd"],
                         args=["--live", str(output)], stdout_limit=1024) as live:
             modules = ("main.hvb", "landscape.hvb")
             number = 0

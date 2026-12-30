@@ -14,7 +14,7 @@ from nil_paths import ROOT, hive_path, sdk_root
 from playback import next_seed, scene_args
 
 
-def launch(project, frame, seed, camera, scale, *, djinn=None):
+def launch(project, frame, seed, camera, scale, *, djinn=None, production=False):
     # Keep argument validation and the stream reader usable without a built SDK.
     sdk = sdk_root()
     sys.path.insert(0, str(hive_path(sdk)))
@@ -24,6 +24,7 @@ def launch(project, frame, seed, camera, scale, *, djinn=None):
         project=project,
         sdk=sdk,
         djinn=djinn,
+        production=production,
         source="code/terrain/trail.hvb",
         probe=("centerline", 6),
         args=scene_args(frame, seed, camera, scale),
@@ -127,6 +128,8 @@ def desktop(root, session, frame, scale, view):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--production", action="store_true",
+                        help="build each valid edit once, omitting test bodies from type checking")
     parser.add_argument("--seed", type=int, default=37)
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--scale", type=int, choices=(1, 2, 3), default=1)
@@ -164,7 +167,7 @@ def main(argv=None):
             parser.error(f"Cannot open display. Use --headless. {exc}")
     try:
         signal.signal(signal.SIGTERM, signal.default_int_handler)
-        with launch(ROOT, frame, args.seed, args.camera, args.scale) as session:
+        with launch(ROOT, frame, args.seed, args.camera, args.scale, production=args.production) as session:
             if args.headless:
                 play = (args.seed, args.camera) if args.play else None
                 return headless(session, frame, args.scale, args.frames, reference, play=play)

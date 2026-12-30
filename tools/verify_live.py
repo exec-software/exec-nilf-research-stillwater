@@ -69,7 +69,7 @@ def graph_edit(path, function, old, new):
     return source.edit_literal(function, old, new)
 
 
-def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
+def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, production=False):
     scene = root / "code/terrain"
     shutil.copytree(ROOT / "code/terrain", scene)
     entry = scene / "main.hvb"
@@ -321,6 +321,7 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
         LiveSession(
             **route,
             sdk=SDK,
+            production=production,
             source=scene / "trail.hvb",
             probe=("centerline", 6),
             args=["--live", frame, "37", "0", "1"],
@@ -376,6 +377,8 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--production", action="store_true",
+                        help="build each valid edit once, omitting test bodies from type checking")
     parser.add_argument(
         "--native", action="store_true", help="compare every live frame to a fresh native build"
     )
@@ -396,7 +399,8 @@ def main():
     if not args.state and not hasattr(Source, "edit_literal"):
         parser.error("The live check needs Source.edit_literal. Rebuild the README's pinned Djinn package.")
     with tempfile.TemporaryDirectory(prefix="stillwater live ") as directory:
-        verify_live(Path(directory), args.native, args.timeout, args.djinn, args.rerun, args.state)
+        verify_live(Path(directory), args.native, args.timeout, args.djinn, args.rerun,
+                    args.state, production=args.production)
 
 
 if __name__ == "__main__":
