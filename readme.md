@@ -108,12 +108,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/b44cb256be1c29f5de649a1834eaced10637f048/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/2f37ee544f024a1e7755dca467ac8c36732cf6a8/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's lazy choices, graph queries, source maps
-and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/b44cb256be1c29f5de649a1834eaced10637f048/nilf.units.json)
+and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/2f37ee544f024a1e7755dca467ac8c36732cf6a8/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -132,7 +132,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach b44cb256be1c29f5de649a1834eaced10637f048
+  git -C ../exec-nilf checkout --detach 2f37ee544f024a1e7755dca467ac8c36732cf6a8
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -386,6 +386,22 @@ call still returns 378. The native check confirms that the fleck
 moves down one pixel without changing columns. See
 [ADR 0033](docs/adr/0033-returned-row.md) and the
 [SDK example](research/sdk.md#trace-a-returned-row).
+
+### Follow a value through two completed calls
+
+```sh
+python3 -I tools/check_motion.py --chain --details
+python3 -I tools/verify_motion.py --chain
+```
+
+Here `stroke_coordinate(value, width)` delegates to
+`stroke_axis(width, value)`. The row switches argument positions.
+Both calls finish before the column is computed through the same
+pair of helpers. One probe at `stroke` follows the row through
+both returns to call 159 in `motion`. The native check confirms
+the same one-pixel move at x=378. See
+[ADR 0034](docs/adr/0034-return-chain.md) and the
+[SDK example](research/sdk.md#trace-a-chain-of-returns).
 
 ## Edit the landscape
 

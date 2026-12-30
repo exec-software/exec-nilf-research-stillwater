@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/31287b1b637ee8a29bfae1928de632ea32160107)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/4f02123b7e85c94e33dc6f5f8420c5567d48dfc0)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -417,6 +417,51 @@ Restoring the graph matched all 2,522 coordinate visits. The live
 checker needs only the original stroke probe. Run
 `python3 -I tools/verify_motion.py --returns` for the native pixel
 comparison.
+
+### Trace a chain of returns
+
+Run `python3 -I tools/check_motion.py --chain --details`. On this
+temporary graph `stroke_coordinate(value, width)` returns
+`stroke_axis(width, value)`. Both invocations of `stroke_coordinate`
+use the same call node 3. The outer call site distinguishes the row
+from the column.
+
+Keep the live buffer options from the returned row example and
+add `return_depth=2`. The two depth settings count different things.
+`caller_depth=2` covers `forward_stroke` and `motion` on the live
+stack. `return_depth=2` covers `stroke_coordinate` and `stroke_axis`
+after both have finished. With only one return level on this graph,
+the SDK reports `partial` and stops at `unsupported_operation`.
+
+The checker places the SDK explanation at `change.explanation` in
+its JSON output. In the result of `compare_visits`, read it from
+the first difference.
+
+```python
+trace = edited["differences"][0]["explanation"]
+assert trace["status"] == "traced"
+origin, = trace["origins"]
+assert origin["argument"]["after"] == 8
+coordinate = origin["returned"]
+assert coordinate["site"]["function"] == "stroke_coordinate"
+call, = coordinate["operands"]
+assert call["op"] == "call" and call["path"] == [3]
+axis = call["returned"]
+assert axis["site"]["function"] == "stroke_axis"
+operand, = axis["operands"]
+assert operand["path"] == [2, 3, 4] and operand["argument"]["slot"] == 1
+forward, motion = operand["upstream"]
+assert forward["caller"]["id"] == 8 and forward["argument"]["slot"] == 0
+assert motion["caller"]["id"] == 159
+assert (motion["argument"]["before"], motion["argument"]["after"]) == (80, 570)
+```
+
+A separate probe at subtraction 4 in `stroke_axis` observed 858,
+826 and 838 visits. In frame two, visit 585 carried the row from
+170 to 171 and visit 586 kept the column at 378. Width stayed at 1
+in both calls. All 2,522 visits matched after restoration. The live
+checker gets its explanation from the single probe at `stroke`.
+Run `python3 -I tools/verify_motion.py --chain` to check the pixels.
 
 ## Author a function
 

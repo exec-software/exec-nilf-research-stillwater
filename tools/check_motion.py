@@ -13,20 +13,31 @@ from nil_paths import ROOT, host_bin
 LANDSCAPE = "landscape.hvb"
 FORWARD = "forward_stroke"
 COORDINATE = "stroke_coordinate"
+AXIS = "stroke_axis"
 
 
 def _calls(scene, function, target):
     return [row[0] for row in scene.listing(function)["nodes"] if row[1:] == ["call", target]]
 
 
-def _nested_scene(data, terrain, sdk, stdlib, *, arithmetic=False, returns=False):
-    """Route the animation through one shared helper in a private copy."""
+def _nested_scene(data, terrain, sdk, stdlib, *, arithmetic=False, returns=False, chain=False):
+    """Route strokes through temporary helpers in a private copy of the scene."""
     from hive import Call, Source, call, fn, unit
 
     helpers = []
+    returns = returns or chain
+    if chain:
+        @fn(name=AXIS)
+        def axis(width, value):
+            return (value + width) - width
+
+        helpers.append(axis)
     if returns:
         @fn(name=COORDINATE)
         def coordinate(value, width):
+            if chain:
+                # Move value to the second slot inside the completed call.
+                return call(AXIS, width, value)
             return (value + width) - width
 
         helpers.append(coordinate)
@@ -116,7 +127,19 @@ def _row_path(scene, row, source, *, function=FORWARD):
     return [row, addition["id"], source]
 
 
-def _returned_row(scene, forwarding, row, source, upstream):
+def _coordinate_return(scene, function, source, upstream):
+    """Read the actual argument order and the calculation in the innermost helper."""
+    value = scene.parameters(function).index("value") + 1
+    ret, = [node for node in scene.nodes(function) if node["name"] == "g_ret"]
+    root, = ret["inputs"]
+    path = _row_path(scene, value, root, function=function)
+    site = dict(file=LANDSCAPE, function=function, id=ret["id"])
+    argument = dict(slot=value - 1, before=source, after=source, op="param", kind="same_source")
+    operand = dict(id=value, op="param", kind="value_changed", path=path, argument=argument, upstream=upstream)
+    return dict(site=site, root=root, operands=[operand])
+
+
+def _returned_row(scene, forwarding, row, source, upstream, *, chain=False):
     """Bind the earlier result to y and verify the later call supplies x."""
     column = scene.parameters(FORWARD).index("x") + 1
     width = scene.parameters(FORWARD).index("width") + 1
@@ -125,17 +148,28 @@ def _returned_row(scene, forwarding, row, source, upstream):
             or scene.node(FORWARD, first)["inputs"] != (row, width)
             or scene.node(FORWARD, second)["inputs"] != (column, width)):
         raise RuntimeError("Expected separate coordinate calls for the row and column, in that order")
+    if not chain:
+        return _coordinate_return(scene, COORDINATE, row, upstream)
+
+    # The completed coordinate helper calls the axis helper with reversed
+    # parameters. The inner width is slot 0, even though the outer row is slot 0.
     value = scene.parameters(COORDINATE).index("value") + 1
+    width = scene.parameters(COORDINATE).index("width") + 1
+    axis, = _calls(scene, COORDINATE, AXIS)
     ret, = [node for node in scene.nodes(COORDINATE) if node["name"] == "g_ret"]
-    root, = ret["inputs"]
-    path = _row_path(scene, value, root, function=COORDINATE)
-    site = dict(file=LANDSCAPE, function=COORDINATE, id=ret["id"])
+    if (ret["inputs"] != (axis,) or scene.node(COORDINATE, axis)["inputs"] != (width, value)
+            or scene.parameters(AXIS) != ("width", "value")):
+        raise RuntimeError("Expected the coordinate helper to return the axis call with reversed arguments")
+    caller = dict(file=LANDSCAPE, function=FORWARD, id=first)
     argument = dict(slot=value - 1, before=row, after=row, op="param", kind="same_source")
-    operand = dict(id=value, op="param", kind="value_changed", path=path, argument=argument, upstream=upstream)
-    return dict(site=site, root=root, operands=[operand])
+    inner = _coordinate_return(scene, AXIS, value, [dict(caller=caller, argument=argument), *upstream])
+    operand = dict(id=axis, op="call", kind="value_changed", path=[axis], returned=inner)
+    site = dict(file=LANDSCAPE, function=COORDINATE, id=ret["id"])
+    return dict(site=site, root=axis, operands=[operand])
 
 
-def _verify_explanation(explanation, scene, candidate, row, target, target_name, *, arithmetic=False, returns=False):
+def _verify_explanation(explanation, scene, candidate, row, target, target_name, *,
+                        arithmetic=False, returns=False, chain=False):
     """Check the VM's observed caller against the two in-memory sources."""
     # Identify the edited call independently of the SDK's visit evidence.
     delta = scene.diff(candidate)
@@ -162,8 +196,8 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
         if not scene.same_except(candidate, "motion"):
             raise RuntimeError("Expected the same helper in both revisions")
         upstream = [dict(caller=caller, argument=argument)]
-        if returns:
-            origin["returned"] = _returned_row(scene, forwarding, row, source, upstream)
+        if returns or chain:
+            origin["returned"] = _returned_row(scene, forwarding, row, source, upstream, chain=chain)
             origin["argument"] = dict(slot=slot, before=source, after=source, op="call", kind="same_source")
         elif arithmetic:
             path = _row_path(scene, row, source)
@@ -180,7 +214,8 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
         raise RuntimeError("The observed stroke caller or argument differs from the edit")
 
 
-def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False):
+def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False,
+          chain=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -188,6 +223,7 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    returns = returns or chain
     arithmetic = arithmetic or returns
     nested = nested or arithmetic
     explain = explain or nested
@@ -212,8 +248,12 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
             if not hasattr(LiveSession, "probe_returns"):
                 raise RuntimeError("Return tracing requires the pinned NIL SDK. Check NIL_SDK.")
             options["probe_returns"] = True
+        if chain:
+            if not hasattr(LiveSession, "return_depth"):
+                raise RuntimeError("Tracing a chain of returns requires the pinned NIL SDK. Check NIL_SDK.")
+            options["return_depth"] = 2
         files[LANDSCAPE] = _nested_scene(files[LANDSCAPE], terrain, SDK, STDLIB,
-                                         arithmetic=arithmetic, returns=returns)
+                                         arithmetic=arithmetic, returns=returns, chain=chain)
         options["caller_depth"] = 2
     with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
                     stdout_limit=256, **options) as live:
@@ -251,7 +291,7 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
             if explain:
                 explanation = edited["differences"][0].get("explanation")
                 _verify_explanation(explanation, scene, candidate, row, node["id"], target_name,
-                                    arithmetic=arithmetic, returns=returns)
+                                    arithmetic=arithmetic, returns=returns, chain=chain)
                 result["change"]["explanation"] = explanation
             return result
         compare_probes(restored, before)
@@ -287,6 +327,8 @@ if __name__ == "__main__":
                         help="trace the changed operand through a calculated row (implies --nested)")
     parser.add_argument("--returns", action="store_true",
                         help="follow the row through a completed coordinate call (implies --arithmetic)")
+    parser.add_argument("--chain", action="store_true",
+                        help="follow the row through two completed helpers with swapped slots (implies --returns)")
     parser.add_argument("--details", action="store_true",
                         help="include the changed row with --all-visits, otherwise all three sampled traces")
     args = parser.parse_args()

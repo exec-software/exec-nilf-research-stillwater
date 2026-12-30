@@ -24,7 +24,7 @@ class MotionEdits(unittest.TestCase):
                 self.assertIn("--flecks", result.stderr)
 
     def test_calculated_row_requires_its_own_scene(self):
-        for mode in ("--arithmetic", "--returns"):
+        for mode in ("--arithmetic", "--returns", "--chain"):
             for option, value in (("--flecks", "0"), ("--baseline", "prior.hvb"), ("--gif", "loop.gif")):
                 with self.subTest(mode=mode, option=option):
                     result = subprocess.run([sys.executable, "-I", ROOT / "tools/verify_motion.py",
