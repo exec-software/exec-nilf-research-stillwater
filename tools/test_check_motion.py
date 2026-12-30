@@ -51,6 +51,21 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
                                                 explanation=explanation))
 
+    def test_nested_open_water_fleck(self):
+        path = ROOT / "code/terrain/landscape.hvb"
+        original = path.read_bytes()
+        report = self.check_motion("--nested", "--details")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual((report["compared"], report["difference_count"]), (1261, 1))
+        forwarded = dict(slot=4, before=5, after=5, op="param", kind="same_source")
+        upstream = dict(caller=dict(file=path.name, function="motion", id=159),
+                        argument=dict(kind="rewired", slot=4, before=80, after=570, op="binary", operator="+"))
+        origin = dict(id=5, op="param", path=[5, 8], argument=forwarded, upstream=[upstream])
+        caller = dict(file=path.name, function="forward_stroke", id=8)
+        explanation = dict(status="traced", caller=caller, origins=[origin])
+        self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
+                                                actual=171, explanation=explanation))
+
     def test_one_fleck_in_one_frame(self):
         report = self.check_motion("--details")
         self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))

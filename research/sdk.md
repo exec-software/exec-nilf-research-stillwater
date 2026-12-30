@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/cb71cb196c765cfeb3b23e706ef066788e9ff636)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/d96213d6b49e634a450fca9570d054591adef295)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -307,6 +307,35 @@ native check of the same edit gives a useful distinction. The
 167 of 277. Clipping and the foreground mask can discard a stroke
 or split it into several visible spans. The final raster moves
 one pixel from `(378, 170)` to `(378, 171)`.
+
+### Follow a forwarded row
+
+Run `python3 -I tools/check_motion.py --nested --details`. The checker
+adds a forwarding function to a temporary copy of `landscape.hvb`
+and uses `Source.edit` to redirect all 40 calls in `motion` to it.
+The existing `stroke` implementation and its probe stay in place.
+For this comparison, open the buffer with `probe_stream=True`,
+`probe_caller=True` and `caller_depth=2`. Inspect the same retained
+difference after the live edit.
+
+```python
+trace = edited["differences"][0]["explanation"]
+assert trace["caller"] == {"file": "landscape.hvb", "function": "forward_stroke", "id": 8}
+origin, = trace["origins"]
+assert origin["argument"] == {"slot": 4, "before": 5, "after": 5,
+                              "kind": "same_source", "op": "param"}
+outer, = origin["upstream"]
+assert outer["caller"] == {"file": "landscape.hvb", "function": "motion", "id": 159}
+assert outer["argument"] == {"slot": 4, "before": 80, "after": 570,
+                             "kind": "rewired", "op": "binary", "operator": "+"}
+```
+
+The value changed even though the helper still forwarded parameter
+5. The next caller explains where the new value came from. The two
+nodes numbered 8 have distinct roles. One calls `stroke` inside
+`forward_stroke`, the other reads the row inside `stroke`. Keep the
+function name with each ID. The checker verifies both connections
+against the source snapshots without advancing another tick.
 
 ## Author a function
 
