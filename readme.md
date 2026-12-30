@@ -114,12 +114,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/87b8946290221d8bb211887e2a5c6cf9b8d55bb2/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/88fb0dd660a75bad64ab89d792da667129cae7f7/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/87b8946290221d8bb211887e2a5c6cf9b8d55bb2/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/88fb0dd660a75bad64ab89d792da667129cae7f7/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -138,7 +138,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 87b8946290221d8bb211887e2a5c6cf9b8d55bb2
+  git -C ../exec-nilf checkout --detach 88fb0dd660a75bad64ab89d792da667129cae7f7
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
@@ -304,6 +304,31 @@ The ordinary daylight blend now reuses a factor three times in each
 channel. That saved 42,516 instructions in the seed-37 atmosphere pass.
 [ADR 0038](docs/adr/0038-live-palette.md) describes the test and why
 the warm animation loop has a different cost.
+
+### Change the sky independently
+
+![A crescent moon and stars above the blue lake](artifacts/midnight.png)
+
+Keep the same boat, mountains and cabin. Switch the sky and palette in
+both renderers at once, then restore just the warm palette.
+
+![The same crescent and stars with the warm palette](artifacts/twilight.png)
+
+```sh
+work="$(mktemp -d)"
+python3 -IB tools/author_palette.py --skies "$work/gallery"
+```
+
+The six revisions run in one VM. The gallery holds four TGA frames and
+three frozen source directories. To replay a crescent scene, use
+`midnight` or `twilight` in place of `moon` in the compile command above
+and compare with its matching TGA. The live driver checks each image,
+reapplies the cool palette and restores the original scene byte for byte.
+
+[ADR 0039](docs/adr/0039-selective-skies.md) describes the two edits and
+the saved instructions. The new daylight graph removes another 565,266
+instructions from the seed-37 atmosphere pass. Rebuild any origin maps
+made before this change.
 
 ### Check every graph probe
 

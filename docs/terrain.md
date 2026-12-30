@@ -320,11 +320,17 @@ any Python change, even one that leaves graph bytes unchanged. An in-memory
 
 To reproduce the [visible run comparison](adr/0020-visible-runs.md) without
 an old map, compare function costs against the previous graph.
-Use a trusted baseline. The following commands execute both versions.
+Use a trusted baseline. Extract only `motion` and `stroke` into a private
+copy of today's renderer. This keeps the sky and palette identical across
+the two measurements. The following commands execute both versions.
 
 ```sh
 work=$(mktemp -d)
-git show 276aef4642d6b860baaffb5ce7bc1d7b8d77cf1f:code/terrain/landscape.hvb > "$work/prior.hvb"
+git show 276aef4642d6b860baaffb5ce7bc1d7b8d77cf1f:code/terrain/landscape.hvb > "$work/prior-history.hvb"
+cp code/terrain/landscape.hvb "$work/prior.hvb"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$work/prior.hvb" \
+  -I code/terrain -I "$NIL_SDK/nilstd" \
+  --copy-graphs "$work/prior-history.hvb" motion stroke --apply
 python3 -I tools/profile_motion.py --frames 120 --counts-only --baseline "$work/prior.hvb" --focus-run peak
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb"
 python3 -I tools/verify_motion.py --baseline "$work/prior.hvb" --flecks 136
@@ -370,7 +376,11 @@ code. Both use the current terrain dependencies.
 
 ```sh
 work="$(mktemp -d)"
-git show e20e746e617223b90915586cffc7a93b1dbb819a:code/terrain/landscape.hvb > "$work/old.hvb"
+git show e20e746e617223b90915586cffc7a93b1dbb819a:code/terrain/landscape.hvb > "$work/old-history.hvb"
+cp code/terrain/landscape.hvb "$work/old.hvb"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$work/old.hvb" \
+  -I code/terrain -I "$NIL_SDK/nilstd" \
+  --copy-graphs "$work/old-history.hvb" motion stroke --apply
 PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive "$work/old.hvb" motion --eager-calls --limit 2
 PYTHONPATH="$NIL_SDK/hive.zip" python3 -m hive code/terrain/landscape.hvb motion --eager-calls
 python3 -I tools/profile_motion.py --frames 120 --counts-only --by-target --baseline "$work/old.hvb"
@@ -412,7 +422,9 @@ cmp "$out/before.tga" "$out/after.tga"
 ```
 
 The `box` function fell from 72,142,428 to 57,538,778 instructions.
-The whole frame saved 14,603,650 instructions. This measures VM work.
+That original comparison saved 14,603,650 instructions across the frame.
+Later changes to the palette and sky also affect the whole-frame total.
+These counts measure VM work.
 Wall time also depends on the host and other active jobs.
 
 ## Change the scene

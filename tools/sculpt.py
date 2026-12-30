@@ -139,18 +139,17 @@ def line(p, x, y, width, color):
     box(p, x, y, width, 1, color)
 
 
-@fn
-def atmosphere(p: "array<i32>", sun, seed):
+def sky_and_water(p, seed, *, sky, lake, haze):
     # A lazy choice evaluates only the blend for this band of the sky or lake.
-    @span(0, H)
+    @span(0, H, hoist_literals=True)
     def background(y):
         color = choose(
             y < 60,
-            lambda: blend(0x393161, 0xED7880, y, 60),
+            lambda: blend(sky[0], sky[1], y, 60),
             lambda: choose(
                 y < 121,
-                lambda: blend(0xED7880, 0xFFD580, y - 60, 61),
-                lambda: blend(0xC58985, 0x193653, y - 121, H - 121),
+                lambda: blend(sky[1], sky[2], y - 60, 61),
+                lambda: blend(*lake, y - 121, H - 121),
             ),
         )
 
@@ -160,16 +159,18 @@ def atmosphere(p: "array<i32>", sun, seed):
         def fill(i):
             p[i] = color
 
-    @span(0, 34)
+    @span(0, 34, hoist_literals=True)
     def clouds(i):
         x = call("contours::scatter", i, 4, seed) % 574 - 54
         y = call("contours::scatter", i, 9, seed) % 76 + 5
         width = call("contours::scatter", i, 7, seed) % 66 + 5
-        color = blend(0x98547B, 0xFFB17A, y, 81)
+        color = blend(*haze, y, 81)
         line(p, x, y, width, color)
         line(p, x + width // 3, y - 1, width // 2, color)
 
-    @span(-26, 27)
+
+def daylight_disc(p, sun):
+    @span(-26, 27, hoist_literals=True)
     def disc(j):
         width = cell(0)
 
@@ -185,19 +186,21 @@ def atmosphere(p: "array<i32>", sun, seed):
     line(p, sun - 39, 74, 42, 0xFFBA78)
     line(p, sun + 8, 80, 36, 0xFFB375)
 
-    @span(0, 1800)
+
+def water_light(p, sun, seed, *, light, dark, reflection):
+    @span(0, 1800, hoist_literals=True)
     def ripples(k):
         x = call("contours::scatter", k, 15, seed) % (W + 8) - 8
         y = call("contours::scatter", k, 21, seed) % (H - 121) + 121
         n = call("contours::scatter", k, 41, seed)
         color = choose(
             n < 510,
-            lambda: blend(0xF4AD89, 0x346282, y - 121, H - 121),
-            lambda: blend(0xAE7585, 0x132D4C, y - 121, H - 121),
+            lambda: blend(*light, y - 121, H - 121),
+            lambda: blend(*dark, y - 121, H - 121),
         )
         line(p, x, y, 1 + n % 13, color)
 
-    @span(0, 240)
+    @span(0, 240, hoist_literals=True)
     def glints(t):
         y = call("contours::scatter", t, 24, seed) % 155 + 121
         w = (y - 121) // 3 + 16
@@ -207,8 +210,68 @@ def atmosphere(p: "array<i32>", sun, seed):
             x,
             y,
             1 + call("contours::scatter", t, 9, seed) % 17,
-            blend(0xFFEA98, 0xCE6973, y - 121, 155),
+            blend(*reflection, y - 121, 155),
         )
+
+
+@fn(share_literals=True)
+def atmosphere(p: "array<i32>", sun, seed):
+    sky_and_water(p, seed, sky=(0x393161, 0xED7880, 0xFFD580),
+                  lake=(0xC58985, 0x193653), haze=(0x98547B, 0xFFB17A))
+    daylight_disc(p, sun)
+    water_light(p, sun, seed, light=(0xF4AD89, 0x346282),
+                dark=(0xAE7585, 0x132D4C), reflection=(0xFFEA98, 0xCE6973))
+
+
+def stars_and_moon(p, sun, seed):
+    # Jitter one star within each cell. Leave a clear circle around the crescent.
+    @span(0, 28 * 4, hoist_literals=True)
+    def star(i):
+        x = i % 28 * 18 + 5 + call("contours::scatter", i, 65, seed) % 17
+        y = i // 28 * 17 + 3 + call("contours::scatter", i, 72, seed) % 16
+        dx, dy = x - sun, y - 28
+
+        @when(dx * dx + dy * dy > 21 * 21)
+        def shine():
+            light = call("contours::scatter", i, 81, seed)
+            at = y * W + x
+            p[at] = (light < 360).select(0xFFF9CC, 0x909DE2)
+
+            @when(light < 95)
+            def rays():
+                for offset in (-W, W, -1, 1):
+                    p[at + offset] = 0x9BB7FF
+
+    # Subtract an offset disc. The unlit portion retains the sky gradient.
+    @span(-16, 17, hoist_literals=True)
+    def row(y):
+        start = (28 + y) * W + sun
+        square = y * y
+        dy = y + 5
+        shadow = dy * dy
+
+        @span(-16, 17)
+        def pixel(x):
+            radius = x * x + square
+            dx = x - 8
+            cut = dx * dx + shadow
+
+            @when(both(radius <= 16 * 16, cut > 16 * 16))
+            def crescent():
+                p[start + x] = (radius > 15 * 15).select(0xC0D8FF, 0xFFF4C7)
+
+
+def night_atmosphere():
+    """Build a private drop-in atmosphere graph for both scene modules."""
+    @fn(name="atmosphere", share_literals=True)
+    def night(p: "array<i32>", sun, seed):
+        sky_and_water(p, seed, sky=(0x271831, 0x965983, 0xF39FBC),
+                      lake=(0x8B6C8A, 0x342623), haze=(0x4D3D6B, 0xD791B2))
+        stars_and_moon(p, sun, seed)
+        water_light(p, sun, seed, light=(0xAF8AA2, 0x4B486C),
+                    dark=(0x62486D, 0x27202F), reflection=(0xFFEFF5, 0x775F9B))
+
+    return bytes(night)
 
 
 @fn
