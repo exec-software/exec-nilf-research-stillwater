@@ -67,7 +67,7 @@ def stage_scenes(work, previous, current):
     (work / "landscape.hvb").write_bytes(current)
 
 
-def check_pixel(sdk, work, *, returns=False):
+def check_pixel(sdk, work, *, returns=False, chain=False):
     """Compile both sides of the calculated-row fixture and compare the raster."""
     sys.path.insert(0, str(hive_path(sdk)))
     from check_motion import FORWARD, LANDSCAPE, _nested_scene, move_fleck
@@ -76,7 +76,8 @@ def check_pixel(sdk, work, *, returns=False):
     tools = host_bin(sdk)
     stdlib = sdk / "nilstd" if tools == sdk else sdk / "nilstd/src"
     terrain = ROOT / "code/terrain"
-    data = _nested_scene((terrain / LANDSCAPE).read_bytes(), terrain, sdk, stdlib, arithmetic=True, returns=returns)
+    data = _nested_scene((terrain / LANDSCAPE).read_bytes(), terrain, sdk, stdlib,
+                         arithmetic=True, returns=returns, chain=chain)
     path = work / LANDSCAPE
     path.write_bytes(data)
     scene = Source(path, assembler=tools / "nilassembler", compiler=tools / "nilcompiler",
@@ -132,9 +133,12 @@ def main():
                         help="verify the calculated-row edit against native pixels and adjacent ticks")
     parser.add_argument("--returns", action="store_true",
                         help="verify the returned row against native pixels and adjacent ticks (implies --arithmetic)")
+    parser.add_argument("--chain", action="store_true",
+                        help="verify the row after two completed calls (implies --returns)")
     args = parser.parse_args()
-    if (args.arithmetic or args.returns) and (args.baseline or args.gif or args.flecks is not None):
-        mode = "--returns" if args.returns else "--arithmetic"
+    fixed = args.arithmetic or args.returns or args.chain
+    if fixed and (args.baseline or args.gif or args.flecks is not None):
+        mode = "--chain" if args.chain else "--returns" if args.returns else "--arithmetic"
         parser.error(f"{mode} uses a fixed scene and cannot be combined with --baseline, --gif or --flecks")
     if args.flecks is not None and not 0 <= args.flecks < 340:
         parser.error("--flecks must be between 0 and 339")
@@ -142,8 +146,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="stillwater-motion-") as folder:
             work = Path(folder)
-            if args.arithmetic or args.returns:
-                check_pixel(sdk, work, returns=args.returns)
+            if fixed:
+                check_pixel(sdk, work, returns=args.returns, chain=args.chain)
                 return
             if args.baseline or args.flecks is not None:
                 stage_baseline(sdk, work, args.baseline, flecks=args.flecks)

@@ -104,6 +104,30 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
                                                 actual=171, explanation=explanation))
 
+    def test_row_crosses_two_completed_helpers(self):
+        path = ROOT / "code/terrain/landscape.hvb"
+        original = path.read_bytes()
+        report = self.check_motion("--chain", "--details")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual((report["compared"], report["difference_count"]), (1261, 1))
+        # Read the trace from the innermost calculation back to the live callers.
+        first = dict(caller=dict(file=path.name, function="forward_stroke", id=8),
+                     argument=dict(slot=0, before=5, after=5, op="param", kind="same_source"))
+        edit = dict(caller=dict(file=path.name, function="motion", id=159),
+                    argument=dict(kind="rewired", slot=4, before=80, after=570, op="binary", operator="+"))
+        argument = dict(slot=1, before=1, after=1, op="param", kind="same_source")
+        axis = dict(id=2, op="param", kind="value_changed", path=[2, 3, 4],
+                    argument=argument, upstream=[first, edit])
+        inner = dict(site=dict(file=path.name, function="stroke_axis", id=5), root=4, operands=[axis])
+        call = dict(id=3, op="call", kind="value_changed", path=[3], returned=inner)
+        outer = dict(site=dict(file=path.name, function="stroke_coordinate", id=4), root=3, operands=[call])
+        earlier = dict(slot=4, before=8, after=8, op="call", kind="same_source")
+        origin = dict(id=5, op="param", path=[5, 8], argument=earlier, returned=outer)
+        caller = dict(file=path.name, function="forward_stroke", id=10)
+        explanation = dict(status="traced", caller=caller, origins=[origin])
+        self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
+                                                actual=171, explanation=explanation))
+
     def test_one_fleck_in_one_frame(self):
         report = self.check_motion("--details")
         self.assertEqual(report["change"], dict(frame=2, hit=3, input="5", parameter="y"))
