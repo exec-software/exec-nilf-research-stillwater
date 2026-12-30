@@ -1,5 +1,5 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
-"""Catch a one-pixel edit on the third water stroke of the second warm frame."""
+"""Catch a one-pixel water edit in the second warm frame of a live animation."""
 
 import argparse
 import json
@@ -12,8 +12,8 @@ from nil_paths import ROOT
 LANDSCAPE = "landscape.hvb"
 
 
-def move_fleck(scene):
-    """Shift only fleck index two on tick three in the sunlit water loop."""
+def move_fleck(scene, *, all_visits=False):
+    """Shift one sunlit or open-water fleck on tick three."""
     limit, = scene.literal_ids("motion", 340)
     guard, = scene.users("motion", limit)
     index, bound = scene.node("motion", guard)["inputs"]
@@ -24,14 +24,43 @@ def move_fleck(scene):
         raise ValueError("Missing sunlit stroke")
     tick = scene.parameters("motion").index("tick") + 1
     y_slot = scene.parameters("stroke").index("y")
+    # Both water paths read the same row. Two extra sunlit sparkle calls
+    # use the rows above and below it. Skip those and the flock and sail.
+    row = scene.node("motion", calls[0])["inputs"][y_slot]
+    sunlit, open_water = [node for node in scene.users("motion", row) if node in calls]
+    if scene.node("motion", open_water)["inputs"][y_slot] != row:
+        raise ValueError("Expected both water paths to use the sample row")
+    target, fleck = (open_water, 321) if all_visits else (sunlit, 2)
 
     def shift(y, run, i):
-        return y + (run == 3).select((i == 2).select(1, 0), 0)
+        return y + (run == 3).select((i == fleck).select(1, 0), 0)
 
-    return scene.splice("motion", calls[0], y_slot, shift, tick, index)
+    return scene.splice("motion", target, y_slot, shift, tick, index)
 
 
-def check(*, details=False):
+def _check_visits(before, edited, restored, row, details):
+    visits = [frame["probe_count"] for frame in before["frames"]]
+    for report in (edited, restored):
+        if report["counts"] != visits or report["visits"] != sum(visits):
+            raise RuntimeError("Moving or restoring one fleck changed the number of strokes")
+    if not restored["matched"] or restored["difference_count"]:
+        raise RuntimeError("The restored water strokes differ from the original")
+    if edited["matched"] or edited["difference_count"] != 1 or edited["omitted_differences"]:
+        raise RuntimeError("Expected exactly one changed water stroke")
+    change, = edited["differences"]
+    location = change["frame"], change["hit"], change["field"], change["locals"]
+    if location != (2, 293, "values", [str(row)]):
+        raise RuntimeError("Expected the row of stroke 293 in frame two to change")
+    result = dict(target=before["target"], visits=visits, compared=edited["visits"],
+                  generations=[trace["generation"] for trace in (before, edited, restored)],
+                  difference_count=edited["difference_count"], restored=True,
+                  change=dict(frame=change["frame"], hit=change["hit"], input=str(row), parameter="y"))
+    if details:
+        result["change"]["actual"] = change["actual"][str(row)]
+    return result
+
+
+def check(*, details=False, all_visits=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -39,8 +68,11 @@ def check(*, details=False):
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
     files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    if all_visits:
+        from hive import capture_visits, compare_visits
+    options = dict(probe_stream=True) if all_visits else dict(probe_hits=8)
     with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
-                    stdout_limit=256, probe_hits=8) as live:
+                    stdout_limit=256, **options) as live:
         initial = live.wait(timeout=360)
         scene = live.source(LANDSCAPE)
         # The first stroke operation reads the write cursor and the y coordinate.
@@ -49,19 +81,24 @@ def check(*, details=False):
         if row not in node["inputs"]:
             raise ValueError("Expected stroke to read the row on entry")
 
-        def capture():
-            return capture_trace(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
-                                 frames=3, timeout=120)
+        def capture(reference=None):
+            if all_visits and reference is not None:
+                return compare_visits(live.vm, reference, max_differences=1, details=details, timeout=120)
+            record = capture_visits if all_visits else capture_trace
+            return record(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
+                          frames=3, timeout=120)
 
         # Run one prepares the scene after each revision. Warm runs 2, 3
         # and 4 use the same animation ticks in all three recordings.
         before = capture()
-        live.push(LANDSCAPE, move_fleck(scene), timeout=360)
-        edited = capture()
+        live.push(LANDSCAPE, move_fleck(scene, all_visits=all_visits), timeout=360)
+        edited = capture(before)
         live.restore(initial["generation"], timeout=360)
-        restored = capture()
+        restored = capture(before)
         if live.vm.pid != initial["pid"]:
             raise RuntimeError("The VM changed while the animation was running")
+        if all_visits:
+            return _check_visits(before, edited, restored, row, details)
         compare_probes(restored, before)
         try:
             compare_probes(edited, before)
@@ -85,10 +122,13 @@ def check(*, details=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--details", action="store_true", help="include all three traces with debugger values")
+    parser.add_argument("--all-visits", action="store_true",
+                        help="move a late fleck and compare every visit to the stroke operation")
+    parser.add_argument("--details", action="store_true",
+                        help="include the changed row with --all-visits, otherwise all three sampled traces")
     args = parser.parse_args()
     try:
-        print(json.dumps(check(details=args.details), sort_keys=True))
+        print(json.dumps(check(details=args.details, all_visits=args.all_visits), sort_keys=True))
     except ImportError:
         parser.exit(1, "check_motion: Repeated probes require the pinned NIL SDK. Check NIL_SDK.\n")
     except (KeyError, OSError, RuntimeError, ValueError) as error:
