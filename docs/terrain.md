@@ -132,7 +132,10 @@ The program samples a height field on a staggered isometric grid. Each column pr
 
 The reflection pass records one elevation per grid point. The terrain pass reads those heights in the same order, so a column and its reflection share a single height calculation. Each new frame overwrites the visited height slots, including after a live edit. The renderer reuses the same pixel and height buffers and allocates one output buffer per scale on first use. At a fixed scale the large allocations are reused. Switching back to a smaller scale retains the larger buffer.
 
-The renderer clips each rectangle once. For widths of 1, 2, 4, 8 and 11 pixels, the graph writes a full row without a loop over its individual pixels. Other widths use the general loop. Only the exposed bottom tips of the inner column faces need an extra stroke.
+The renderer clips each rectangle once. Each visible row uses
+`try_fill_range` with the clipped width. The same operation fills the
+sky and resets the foreground mask during animation setup.
+Only the exposed bottom tips of the inner column faces need an extra stroke.
 
 All of this runs in NIL. The program writes into a shared integer framebuffer, expands the pixels into BGR bytes and uses the standard library's atomic file writer. No texture or pre-rendered backdrop is loaded.
 
@@ -406,26 +409,29 @@ then the length and contents of every stroke buffer for ticks 0 through
 
 ## Profile the drawing loop
 
-With the pinned SDK selected, save a complete capture for each revision
-and rank the work by graph function. Use a fresh output directory for
-each experiment. Run these commands from the Stillwater root.
+Compare the earlier `box` and `atmosphere` declarations with the current
+ones. Only those two functions change. Both runs use the same SDK,
+paths and seed. Run from the Stillwater root.
 
 ```sh
 out="$(mktemp -d)"
-git archive d73677957221b162b50fd899d426eb737c8eaaba code/terrain | tar -C "$out" -xf -
-"$NIL_SDK/nilprofile" --counts-only "$out/code/terrain/main.hvb" --by-function \
-  --save "$out/before.json" -- "$out/before.tga" 37 0 1
-"$NIL_SDK/nilprofile" --counts-only code/terrain/main.hvb --by-function \
-  --save "$out/after.json" -- "$out/after.tga" 37 0 1
-cmp "$out/before.tga" "$out/after.tga"
-"$NIL_SDK/nilprofile" --read "$out/after.json" --compare "$out/before.json" --by-function
+git show 75369ceccf6c75ddae359d3676b3458f94da0d0e:code/terrain/main.hvb > "$out/main.hvb"
+python3 -IB tools/profile_fills.py --baseline "$out/main.hvb" --pairs 4
 ```
 
-The `box` function fell from 72,142,428 to 57,538,778 instructions.
-That original comparison saved 14,603,650 instructions across the frame.
-Later changes to the palette and sky also affect the whole-frame total.
-These counts measure VM work.
-Wall time also depends on the host and other active jobs.
+| VM instructions at seed 37 | Previous | Checked fills |
+| --- | ---: | ---: |
+| Rectangle rows | 53,834,330 | 27,156,312 |
+| Atmosphere | 3,817,415 | 277,319 |
+| Remaining work | 37,845,952 | 37,845,952 |
+| Full frame | 95,497,697 | 65,279,583 |
+
+A fill is one VM operation, even when it writes 512 pixels. The optional
+`--pairs` measurement runs unprofiled binary NIL in alternating order,
+checks each output file and reports median child CPU and wall time. It
+includes interpreter startup and writing the TGA. Compilation is outside
+the timed section. Omit the option for instruction counts alone. See
+[ADR 0041](adr/0041-checked-fills.md) for the bounds and mobile behavior.
 
 ## Change the scene
 

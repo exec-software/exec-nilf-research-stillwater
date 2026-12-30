@@ -98,41 +98,24 @@ def blend(a, b, n, w):
     return channel(65536) + channel(256) + channel(1)
 
 
-# Clip once per face or scanline, outside the inner pixel loop.
-@fn
+def fill(p, offset, count, color):
+    # A clipped row fits completely. A short destination is a renderer error.
+    written = call("nil::std::collections::try_fill_range", p, offset, count, color)
+    check(written)
+
+
+@fn(share_literals=True)
 def box(p: "array<i32>", x, y, w, h, c):
     left = (x < 0).select(0, x)
     end_x, end_y = x + w, y + h
     right = (end_x > W).select(W, end_x)
     bottom = (end_y > H).select(H, end_y)
-
     first = (y < 0).select(0, y)
     width = right - left
+    branch(width <= 0, lambda: ret())
 
-    # Unroll the common clipped widths into direct graph writes. The fallback
-    # handles every other width, including spans clipped entirely off-screen.
-    def fixed(count):
-        @when(width == count)
-        def narrow():
-            @span(first, bottom)
-            def rows(y0):
-                start = y0 * W + left
-                for i in range(count):
-                    p[start + i] = c
-
-            ret()
-
-    # Lake silhouettes draw long columns that are eleven pixels across.
-    for count in (4, 1, 2, 8, 11):
-        fixed(count)
-
-    @span(first, bottom)
-    def rows(y0):
-        start = y0 * W
-
-        @span(left, right)
-        def columns(x0):
-            p[start + x0] = c
+    with span(first, bottom, hoist_literals=True) as row:
+        fill(p, row * W + left, width, c)
 
 
 def line(p, x, y, width, color):
@@ -153,11 +136,7 @@ def sky_and_water(p, seed, *, sky, lake, haze):
             ),
         )
 
-        first = y * W
-
-        @span(first, first + W)
-        def fill(i):
-            p[i] = color
+        fill(p, y * W, W, color)
 
     @span(0, 34, hoist_literals=True)
     def clouds(i):
@@ -648,9 +627,7 @@ def stage(p: "array<i32>", seed, cam, samples: "array<i32>", land: "array<i32>")
     mountains(p, cam, seed)
     reflection(p, seed, cam, samples)
 
-    @span(0, W * H)
-    def clear(i):
-        land[i] = 0
+    fill(land, 0, W * H, 0)
 
     terrain(land, seed, cam, samples)
 
@@ -965,6 +942,17 @@ def check_clipping():
     check(strip[0] == 77)
     check(strip[10] == 77)
     check(strip[11] == 0)
+    # Cross the right edge and prove neither the row prefix nor the next
+    # row was changed. Empty and fully clipped rectangles leave it alone.
+    rows = call("nil::std::collections::new_with_value", 2 * W, 0)
+    box(rows, W - 3, 0, 10, 1, 81)
+    box(rows, -8, 0, 7, 2, 99)
+    box(rows, 0, 0, 0, 1, 99)
+    box(rows, 0, -3, W, 2, 99)
+    check(rows[W - 4] == 0)
+    check(rows[W - 3] == 81)
+    check(rows[W - 1] == 81)
+    check(rows[W] == 0)
 
 
 @test("Palette interpolation preserves channels and both endpoints")
