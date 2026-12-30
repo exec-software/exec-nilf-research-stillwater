@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/20060c77cc0dff4ff64978a459e93e0ffa2a22dd)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/cb71cb196c765cfeb3b23e706ef066788e9ff636)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -272,6 +272,41 @@ The SDK compares each new visit by frame and position. With
 first. `details=True` includes current values for changed inputs,
 so the checker can show the new row without retaining the other
 1,260 observations.
+
+### Trace the stroke caller
+
+Run `python3 -I tools/check_motion.py --explain`. To ask for the
+same evidence in Python, add `probe_caller=True` alongside
+`probe_stream=True` when opening the buffer in the example above.
+After comparing the edited scene, inspect the retained difference.
+
+```python
+trace = edited["differences"][0]["explanation"]
+assert trace["status"] == "traced"
+assert trace["caller"] == {"file": "landscape.hvb", "function": "motion", "id": 159}
+origin, = trace["origins"]
+assert origin["path"] == [5, 8]
+argument = origin["argument"]
+assert (argument["slot"], argument["before"], argument["after"]) == (4, 80, 570)
+assert argument["kind"] == "rewired" and argument["operator"] == "+"
+```
+
+The VM identifies the caller on that visit. Node IDs belong to
+their own functions. In `motion`, call 159 reads the new addition
+at node 570 in place of the row at node 80. Argument slots start
+at zero, so slot 4 feeds parameter 5 in `stroke`. That parameter
+flows directly into node 8. The [checker](../tools/check_motion.py)
+compares this evidence with `scene.diff(candidate)` after restoring
+the original scene. It needs no extra animation tick. The numbers
+in `before` and `after` identify producers. Use `--details` to
+include the changed value.
+
+On seed 37 the three frames reach 40 different call sites. A
+native check of the same edit gives a useful distinction. The
+293rd `stroke` invocation in frame two writes drawing command
+167 of 277. Clipping and the foreground mask can discard a stroke
+or split it into several visible spans. The final raster moves
+one pixel from `(378, 170)` to `(378, 171)`.
 
 ## Author a function
 
