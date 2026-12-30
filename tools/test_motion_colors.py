@@ -10,30 +10,30 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nil_paths import ROOT, host_bin, sdk_root
-
-RAMPS = ((0xF79D6A, 0xFFF2B1, 24), (0xEEA38B, 0x477B9E, 167),
-         (0x007FFF, 0xFF7F00, 17), (0x123456, 0x123456, 1))
-
-
-def reference(first, last, steps, position):
-    rgb = []
-    for a, b in zip(first.to_bytes(3, "big"), last.to_bytes(3, "big")):
-        change = abs(b - a) * position // steps
-        rgb.append(a + change if b >= a else a - change)
-    return int.from_bytes(bytes(rgb), "big")
+from nil_paths import ROOT, hive_path, host_bin, sdk_root
+from author_palette import RAMPS, check_ramps, generate, reference
 
 
 class MotionColors(unittest.TestCase):
-    def test_every_step(self):
+    @classmethod
+    def setUpClass(cls):
         try:
-            tools = host_bin(sdk_root())
+            cls.sdk = sdk_root()
+            cls.tools = host_bin(cls.sdk)
         except SystemExit as error:
             if os.environ.get("NIL_SDK"):
                 raise
-            self.skipTest(str(error))
-        if not (tools / "nilcompiler").is_file():
-            self.skipTest("Build the Stillwater SDK before testing motion")
+            raise unittest.SkipTest(str(error))
+        if not (cls.tools / "nilcompiler").is_file():
+            raise unittest.SkipTest("Build the Stillwater SDK before testing motion")
+        sys.path.insert(0, str(hive_path(cls.sdk)))
+
+    def test_composed_palette(self):
+        daylight, moon = generate(self.sdk)
+        self.assertEqual(check_ramps(self.sdk, daylight, moon), 213)
+
+    def test_every_step(self):
+        tools = self.tools
         scene = runpy.run_path(str(ROOT / "tools/sculpt.py"))
         from hive import break_if, cell, fn, loop, show, unit
         blend = scene["blend"]

@@ -90,6 +90,8 @@ def wave(x, w):
 @fn
 def blend(a, b, n, w):
     def channel(factor):
+        # One graph argument serves both input channels and the packed result.
+        factor = current()(factor)
         lo, hi = (a // factor) % 256, (b // factor) % 256
         return (lo + (hi - lo) * n // w) * factor
 
