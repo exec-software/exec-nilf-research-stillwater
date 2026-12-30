@@ -1,6 +1,8 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
-"""Compare box and atmosphere on one full Stillwater frame.
+"""Compare the portable row loop with whole rectangles on one full frame.
 
+By default, borrow just box from the shipped landscape module. With
+--baseline, borrow box and atmosphere from a trusted earlier main.hvb.
 Each delta is the current VM instruction count minus the baseline count.
 Add --pairs to time unprofiled VM renders. Every frame must match exactly.
 """
@@ -83,7 +85,7 @@ def time_vm(sdk, entry, previous, current, reference, pairs):
     return dict(pairs=pairs, medians=medians, samples=samples)
 
 
-def measure(baseline, pairs=0):
+def measure(baseline=None, pairs=0):
     sdk = sdk_root()
     if not (sdk / "hive.zip").is_file() or not (sdk / "nilprofile").is_file():
         raise ValueError("set NIL_SDK to a complete Djinn package containing nilprofile")
@@ -96,11 +98,14 @@ def measure(baseline, pairs=0):
         assembler = sdk / "nilassembler"
         current = Source(entry, assembler=assembler, compiler=sdk / "nilcompiler",
                          includes=(terrain, sdk / "nilstd"))
-        # Borrow only the two declarations. Keep today's imports, entry and tests.
-        old = Source(baseline, assembler=assembler)
-        previous = current.replace_graphs({name: old.graph_declaration(name) for name in GRAPHS})
-        if not current.same_except(previous, *GRAPHS):
-            raise ValueError("unexpected changes outside the two drawing graphs")
+        # Both programs use today's imports, entry and tests. In the default
+        # comparison even the atmosphere graph stays fixed.
+        selected = ("box",) if baseline is None else GRAPHS
+        old = Source(terrain / "landscape.hvb" if baseline is None else baseline,
+                     assembler=assembler)
+        previous = current.replace_graphs({name: old.graph_declaration(name) for name in selected})
+        if not current.same_except(previous, *selected):
+            raise ValueError("unexpected changes outside the selected drawing graphs")
         before, reference = capture(sdk / "nilprofile", entry, previous)
         after, frame = capture(sdk / "nilprofile", entry, current)
         if frame != reference:
@@ -109,6 +114,7 @@ def measure(baseline, pairs=0):
         timings = time_vm(sdk, entry, previous, current, reference, pairs) if pairs else None
     result = {
         "seed": SEED, "camera": CAMERA, "scale": SCALE,
+        "replaced_graphs": list(selected),
         "identical_tga": True, "tga_sha256": hashlib.sha256(frame).hexdigest(),
         "vm_instructions": {
             name: dict(before=count, after=after[name], delta=after[name] - count)
@@ -122,8 +128,8 @@ def measure(baseline, pairs=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--baseline", type=Path, required=True, metavar="MAIN.HVB",
-                        help="trusted earlier main.hvb supplying only box and atmosphere")
+    parser.add_argument("--baseline", type=Path, metavar="MAIN.HVB",
+                        help="borrow box and atmosphere from an earlier trusted main.hvb")
     parser.add_argument("--pairs", type=int, default=0,
                         help="alternate unprofiled VM renders for N pairs on POSIX (default 0)")
     args = parser.parse_args()

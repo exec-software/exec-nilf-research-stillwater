@@ -132,9 +132,11 @@ The program samples a height field on a staggered isometric grid. Each column pr
 
 The reflection pass records one elevation per grid point. The terrain pass reads those heights in the same order, so a column and its reflection share a single height calculation. Each new frame overwrites the visited height slots, including after a live edit. The renderer reuses the same pixel and height buffers and allocates one output buffer per scale on first use. At a fixed scale the large allocations are reused. Switching back to a smaller scale retains the larger buffer.
 
-The renderer clips each rectangle once. Each visible row uses
-`try_fill_range` with the clipped width. The same operation fills the
-sky and resets the foreground mask during animation setup.
+The renderer clips each rectangle once. The desktop frame calls
+`try_fill_rows` with the first visible pixel, clipped width and height,
+and a stride of 512 elements. The mobile and animation module uses the
+same clipping logic and calls `try_fill_range` for each visible row.
+Contiguous fills also draw sky rows and reset the animation mask.
 Only the exposed bottom tips of the inner column faces need an extra stroke.
 
 All of this runs in NIL. The program writes into a shared integer framebuffer, expands the pixels into BGR bytes and uses the standard library's atomic file writer. No texture or pre-rendered backdrop is loaded.
@@ -203,7 +205,14 @@ python3 tools/verify_render.py "$native"
 python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
 python3 tools/verify_live.py --state --djinn --native
+python3 tools/verify_live.py --fills --djinn --production --native
 ```
+
+The `--fills` test replaces the desktop rectangle graph with the mobile
+row loop, then restores the original bytes in the same VM. Each edit
+has to recreate the output file. All three frames must match each other
+and the seed 37 reference. With `--native`, the test also checks each
+revision against a fresh native build.
 
 The `--rerun` test checks six frames in two code generations. It changes the seed and camera, then edits an inline Hivemind function, doubles the output scale and restores the defaults. It verifies the original output path and compares the application's printed run counter with the SDK. The desktop controls keep the original scale. Programmatic reruns may select scales 1 through 3.
 
@@ -409,29 +418,39 @@ then the length and contents of every stroke buffer for ticks 0 through
 
 ## Profile the drawing loop
 
-Compare the earlier `box` and `atmosphere` declarations with the current
-ones. Only those two functions change. Both runs use the same SDK,
-paths and seed. Run from the Stillwater root.
+Run the comparison from the Stillwater root. It uses the `box`
+declaration in `landscape.hvb` as the baseline. The profiler swaps
+just that graph into a private copy of `main.hvb`. Both runs use the
+same host SDK, paths, seed, camera and scale. This measures the cost of
+the two implementations on the desktop VM.
+
+```sh
+python3 -IB tools/profile_fills.py --pairs 4
+```
+
+| VM instructions at seed 37 | Original | Row loop | Whole rectangles |
+| --- | ---: | ---: | ---: |
+| Rectangle graph | 53,834,330 | 27,156,312 | 9,892,866 |
+| Atmosphere | 3,817,415 | 277,319 | 277,319 |
+| Remaining work | 37,845,952 | 37,845,952 | 37,845,952 |
+| Full frame | 95,497,697 | 65,279,583 | 48,016,137 |
+
+The runtime still writes every selected pixel. The optional `--pairs`
+measurement alternates unprofiled binary NIL runs, checks each output
+file and reports median child CPU and wall time. It includes interpreter
+startup and writing the TGA. Compilation is outside the timed section.
+Omit the option for instruction counts alone.
+
+To compare with the original implementation before either optimization,
+supply an earlier trusted source. This mode replaces both `box` and
+`atmosphere`. See [ADR 0041](adr/0041-checked-fills.md) and
+[ADR 0042](adr/0042-checked-rows.md) for the two changes.
 
 ```sh
 out="$(mktemp -d)"
 git show 75369ceccf6c75ddae359d3676b3458f94da0d0e:code/terrain/main.hvb > "$out/main.hvb"
-python3 -IB tools/profile_fills.py --baseline "$out/main.hvb" --pairs 4
+python3 -IB tools/profile_fills.py --baseline "$out/main.hvb"
 ```
-
-| VM instructions at seed 37 | Previous | Checked fills |
-| --- | ---: | ---: |
-| Rectangle rows | 53,834,330 | 27,156,312 |
-| Atmosphere | 3,817,415 | 277,319 |
-| Remaining work | 37,845,952 | 37,845,952 |
-| Full frame | 95,497,697 | 65,279,583 |
-
-A fill is one VM operation, even when it writes 512 pixels. The optional
-`--pairs` measurement runs unprofiled binary NIL in alternating order,
-checks each output file and reports median child CPU and wall time. It
-includes interpreter startup and writing the TGA. Compilation is outside
-the timed section. Omit the option for instruction counts alone. See
-[ADR 0041](adr/0041-checked-fills.md) for the bounds and mobile behavior.
 
 ## Change the scene
 
