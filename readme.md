@@ -38,8 +38,8 @@ in [the terrain module](code/terrain/) directly.
 
 The generator uses Hivemind’s [`span` loops](research/sdk.md#trace-a-counted-loop)
 for rows and terrain samples. The profiler names the water loop `fleck`, while
-the TGA writer uses three short inline loops. Python traces each body
-once. NIL runs the iterations. [ADR 0035](docs/adr/0035-sdk-spans.md)
+the TGA writer uses one short loop for its header. Python traces each
+body once. NIL runs the iterations. [ADR 0035](docs/adr/0035-sdk-spans.md)
 records how we verified that all five graphs stayed byte-identical.
 
 The renderer checks whether a row can contain steps before asking Matrix
@@ -54,6 +54,13 @@ function in one call. The desktop reference frame fell from 65,279,583
 to 48,016,137 VM instructions, a further 26.4% reduction. The mobile
 module keeps its portable loop. [Swap the two implementations live](docs/adr/0042-checked-rows.md)
 and check that every pixel stays the same.
+
+The next pass moved pixel conversion into the shared Ny raster library.
+At normal size the desktop frame fell to **31,775,538 VM instructions**.
+At 3× scale, the old writer took 177.8 million instructions for the full
+frame. The packed version took 31.8 million and wrote the same 3,981,330
+bytes. [Swap the writers live](docs/terrain.md#profile-the-image-writer)
+or repeat the measurement at any of the three scales.
 
 The [motion profiler](docs/terrain.md#profile-the-animation) traced the
 cost of writing checked drawing records to the foreground scan. Flushing
@@ -117,12 +124,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/6608b0cc6c5f313e3746a5c1eb7be635809ca775/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/8a8e4f8072b04a37cbe48ca59e842fd3e59821e5/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/6608b0cc6c5f313e3746a5c1eb7be635809ca775/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/8a8e4f8072b04a37cbe48ca59e842fd3e59821e5/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -141,7 +148,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 6608b0cc6c5f313e3746a5c1eb7be635809ca775
+  git -C ../exec-nilf checkout --detach 8a8e4f8072b04a37cbe48ca59e842fd3e59821e5
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )

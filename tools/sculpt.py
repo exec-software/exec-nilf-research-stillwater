@@ -590,24 +590,27 @@ def tga_header(width, height) -> "array<u8>":
     )
 
 
-@fn
-def save(p: "array<i32>", path: str, scale, out: "array<u8>"):
+def write_tga(p, path, scale, out, *, packed):
     width, height = scale * W, scale * H
     header = tga_header(width, height)
 
     with span(0, 18) as i:
         out[i] = header[i]
 
-    with span(0, height) as y:
-        offset = (y // scale) * W
-        start = 18 + y * width * 3
+    if packed:
+        check(call("nil::std::image::try_pack_bgr24", p, W, H, scale, out, 18))
+    else:
+        # The author traces this original loop only for profiling and live replay.
+        with span(0, height) as y:
+            offset = (y // scale) * W
+            start = 18 + y * width * 3
 
-        with span(0, width) as x:
-            c = p[offset + x // scale]
-            i = start + x * 3
-            out[i] = (c % 256).cast("u8")
-            out[i + 1] = ((c // 256) % 256).cast("u8")
-            out[i + 2] = (c // 65536).cast("u8")
+            with span(0, width) as x:
+                c = p[offset + x // scale]
+                i = start + x * 3
+                out[i] = (c % 256).cast("u8")
+                out[i + 1] = ((c // 256) % 256).cast("u8")
+                out[i + 2] = (c // 65536).cast("u8")
 
     failed = call("nil::std::io::write_bytes_atomic", path, out, True).method("is_error")
     branch(
@@ -616,6 +619,19 @@ def save(p: "array<i32>", path: str, scale, out: "array<u8>"):
         lambda: show(format_text("Saved ", path)),
     )
     return failed.select(1, 0)
+
+
+@fn
+def save(p: "array<i32>", path: str, scale, out: "array<u8>"):
+    return write_tga(p, path, scale, out, packed=True)
+
+
+def scalar_writer():
+    @fn(name="save")
+    def reference(p: "array<i32>", path: str, scale, out: "array<u8>"):
+        return write_tga(p, path, scale, out, packed=False)
+
+    return bytes(reference)
 
 
 # Trace the same drawing instructions into both the desktop and phone entry points.
@@ -1011,6 +1027,7 @@ dependencies = (
 program = [
     module("stillwater"),
     *dependencies,
+    link("nil.std.image.raster"),
     unit(frames, *drawing(box), tga_header, save, render, main, check_elevation, check_clipping,
          check_palette, check_header),
 ]

@@ -72,7 +72,8 @@ def graph_edit(path, function, old, new):
     return graph_source(path).edit_literal(function, old, new)
 
 
-def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, production=False, fills=False):
+def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, production=False,
+                fills=False, writer=False):
     scene = root / "code/terrain"
     shutil.copytree(ROOT / "code/terrain", scene)
     entry = scene / "main.hvb"
@@ -140,9 +141,9 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
         seed, camera, scale = inputs
         data = read_frame(frame, scale)
         digest = hashlib.sha256(data).hexdigest()
-        if fills and previous is not None:
+        if (fills or writer) and previous is not None:
             if data != previous:
-                raise AssertionError(f"Swapping the rectangle graph changed the image for {label}")
+                raise AssertionError(f"Swapping the graph changed the image for {label}")
         elif digest in seen and not (retained and digest == seen[-1]):
             raise AssertionError(f"Repeated frame for {label}")
         if generation == 1 and scale == 1 and digest != FRAMES[seed, camera]:
@@ -169,22 +170,21 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
         )
         return reference
 
-    def change_fills():
+    def swap_graph(name, label, replacement):
         original = graph_source(entry)
-        portable = graph_source(scene / "landscape.hvb").graph_declaration("box")
-        for generation, label, declaration in (
-            (2, "portable row loop", portable),
-            (3, "restored rectangle", original.graph_declaration("box")),
+        for generation, description, declaration in (
+            (2, label, replacement),
+            (3, f"restored {name}", original.graph_declaration(name)),
         ):
-            candidate = graph_source(entry).replace_graph("box", declaration)
-            if not original.same_except(candidate, "box"):
+            candidate = graph_source(entry).replace_graph(name, declaration)
+            if not original.same_except(candidate, name):
                 raise AssertionError("The edit changed another declaration")
             # The two renderers must agree. Require an actual new file so a
             # missed write cannot be mistaken for byte-identical output.
             frame.unlink()
-            verify_frame(generation, label, candidate)
+            verify_frame(generation, description, candidate)
         if entry.read_bytes() != bytes(original):
-            raise AssertionError("Restoring the rectangle did not restore the original source")
+            raise AssertionError(f"Restoring {name} did not restore the original source")
 
     def change_inputs():
         # Wait for each complete image before requesting the next run. A new
@@ -353,8 +353,12 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
         ) as session,
     ):
         verify_frame(1, "original")
-        if fills:
-            change_fills()
+        if writer:
+            from sculpt import scalar_writer
+            swap_graph("save", "per-pixel writer", scalar_writer())
+        elif fills:
+            portable = graph_source(scene / "landscape.hvb").graph_declaration("box")
+            swap_graph("box", "portable row loop", portable)
         elif state:
             change_state()
         elif rerun:
@@ -391,7 +395,9 @@ def verify_live(root, native, timeout, djinn=False, rerun=False, state=False, pr
     counters = re.findall(r"Stillwater frame (\d+) generation (\d+) run (\d+)", transcript)
     if counters != frame_log or session.status != 0:
         raise AssertionError(f"Frame state or shutdown was lost.\n{transcript[-3000:]}")
-    if fills:
+    if writer:
+        print("Both writers produced identical frames and restored the original source.")
+    elif fills:
         print("Both rectangle graphs produced identical frames and restored the original source.")
     elif state:
         print("Verified six frames, four generations and atomic tuning of the Ny ridge offset.")
@@ -420,17 +426,20 @@ def main():
     scenario.add_argument(
         "--fills", action="store_true", help="swap in the portable loop and restore the desktop rectangle live"
     )
+    scenario.add_argument(
+        "--writer", action="store_true", help="swap in the per-pixel writer and restore the packer live"
+    )
     parser.add_argument("--calls", type=Path, help="only verify calls in a text NIL artifact")
     parser.add_argument("--timeout", type=float, default=180, help="maximum seconds per live frame")
     args = parser.parse_args()
     if args.calls:
         verify_calls(args.calls)
         return
-    if not args.state and not args.fills and not hasattr(Source, "edit_literal"):
+    if not (args.state or args.fills or args.writer) and not hasattr(Source, "edit_literal"):
         parser.error("The live check needs Source.edit_literal. Rebuild the README's pinned Djinn package.")
     with tempfile.TemporaryDirectory(prefix="stillwater live ") as directory:
         verify_live(Path(directory), args.native, args.timeout, args.djinn, args.rerun,
-                    args.state, production=args.production, fills=args.fills)
+                    args.state, production=args.production, fills=args.fills, writer=args.writer)
 
 
 if __name__ == "__main__":

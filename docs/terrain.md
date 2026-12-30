@@ -139,7 +139,10 @@ same clipping logic and calls `try_fill_range` for each visible row.
 Contiguous fills also draw sky rows and reset the animation mask.
 Only the exposed bottom tips of the inner column faces need an extra stroke.
 
-All of this runs in NIL. The program writes into a shared integer framebuffer, expands the pixels into BGR bytes and uses the standard library's atomic file writer. No texture or pre-rendered backdrop is loaded.
+All of this runs in NIL. The program draws into a shared integer framebuffer.
+The desktop graph writes the 18-byte TGA header, calls the Ny raster
+module's `try_pack_bgr24` to fill the payload and checks the result before
+calling the standard library's atomic file writer. No texture or pre-rendered backdrop is loaded.
 
 ## Language boundaries
 
@@ -173,7 +176,7 @@ The generator’s `span` helper traces a loop body once. A mutable counter in th
 
 ## Inspect and test
 
-Four unit tests contain 20 graph assertions covering the lookout elevation and stairs, clipped framebuffer writes, color interpolation and the 3× TGA header. The render check runs an already-built artifact in a temporary directory. It compares each unscaled TGA against a saved digest for three seed and camera pairs, checks every doubled pixel, preserves spaces in the reported output path and exercises failure paths.
+Four unit tests contain 31 graph assertions covering the lookout elevation and stairs, clipped framebuffer writes, color interpolation and the 3× TGA header. The render check runs an already-built artifact in a temporary directory. It compares each unscaled TGA against a saved digest for three seed and camera pairs, checks every repeated pixel at 2× and 3×, preserves spaces in the reported output path and exercises failure paths.
 
 ```sh
 NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
@@ -206,6 +209,7 @@ python3 tools/verify_live.py --djinn --native
 python3 tools/verify_live.py --rerun --djinn --native
 python3 tools/verify_live.py --state --djinn --native
 python3 tools/verify_live.py --fills --djinn --production --native
+python3 tools/verify_live.py --writer --djinn --production --native
 ```
 
 The `--fills` test replaces the desktop rectangle graph with the mobile
@@ -416,13 +420,45 @@ their own backgrounds and masks. Five workers compare those pixels and
 then the length and contents of every stroke buffer for ticks 0 through
 9,504. Each reports either a count or the first mismatch in that view.
 
+## Profile the image writer
+
+The same `save` signature can use the original per-pixel graph or the
+packed Ny operation. Only the packed version ships in `main.hvb`. To
+restore the original loop temporarily, run these from Stillwater.
+
+```sh
+python3 -IB tools/verify_live.py --writer --djinn --production --native
+python3 -IB tools/profile_fills.py --writer --pairs 4
+python3 -IB tools/profile_fills.py --writer --scale 2
+python3 -IB tools/profile_fills.py --writer --scale 3
+```
+
+The live test uses a private project. It renders with the packer, replaces
+`save` with its old graph and restores the original source in the same VM.
+It requires three fresh identical images and checks each one against a
+new native build. The profiler independently compares both graphs with
+the same inputs, header, output path and atomic file operation.
+
+| Scale | Full frame with pixel loop | Full frame with packer | Fewer VM instructions |
+| --- | ---: | ---: | ---: |
+| 1× | 48,016,137 | 31,775,538 | 33.8% |
+| 2× | 96,697,089 | 31,775,562 | 67.1% |
+| 3× | 177,818,338 | 31,775,563 | 82.1% |
+
+At each scale the new `save` graph executes 740 instructions. The packer
+still writes three bytes per output pixel. Its internal work is invisible
+to the VM instruction counter. Use `--pairs` to measure unprofiled VM
+process time separately. [ADR 0043](adr/0043-raster-packing.md) describes
+the buffer contract and the source-map checks.
+
 ## Profile the drawing loop
 
 Run the comparison from the Stillwater root. It uses the `box`
 declaration in `landscape.hvb` as the baseline. The profiler swaps
 just that graph into a private copy of `main.hvb`. Both runs use the
 same host SDK, paths, seed, camera and scale. This measures the cost of
-the two implementations on the desktop VM.
+the two implementations on the desktop VM. All columns below use the
+packed image writer so only drawing costs vary.
 
 ```sh
 python3 -IB tools/profile_fills.py --pairs 4
@@ -432,8 +468,8 @@ python3 -IB tools/profile_fills.py --pairs 4
 | --- | ---: | ---: | ---: |
 | Rectangle graph | 53,834,330 | 27,156,312 | 9,892,866 |
 | Atmosphere | 3,817,415 | 277,319 | 277,319 |
-| Remaining work | 37,845,952 | 37,845,952 | 37,845,952 |
-| Full frame | 95,497,697 | 65,279,583 | 48,016,137 |
+| Remaining work | 21,605,353 | 21,605,353 | 21,605,353 |
+| Full frame | 79,257,098 | 49,038,984 | 31,775,538 |
 
 The runtime still writes every selected pixel. The optional `--pairs`
 measurement alternates unprofiled binary NIL runs, checks each output
