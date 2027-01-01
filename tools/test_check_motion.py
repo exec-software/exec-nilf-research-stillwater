@@ -51,6 +51,32 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"], dict(frame=2, hit=293, input="5", parameter="y",
                                                 explanation=explanation))
 
+    def test_watch_visible_command_and_pixels(self):
+        report = self.check_motion("--watch")
+        self.assertEqual(report["change"]["hit"], 293)
+        self.assertEqual(report["change"]["explanation"]["caller"],
+                         dict(file="landscape.hvb", function="motion", id=159))
+        watch = report["watch"]
+        self.assertEqual((watch["tick"], watch["cursor"], watch["record"]), (3, 664, 166))
+        self.assertIs(watch["restored"], True)
+        field = watch["field"]
+        self.assertEqual(field["before"]["layout"], dict(stride=16, records=277))
+        self.assertEqual(field["before"]["offset"], 2660)
+        self.assertEqual(field["before"]["selector"]["name"], "y")
+        self.assertEqual((field["before"]["value"], field["after"]["value"]), (170, 171))
+        self.assertEqual(len(watch["pixels"]), 2)
+        old, new = watch["pixels"]
+        for event in (field, old, new):
+            self.assertIs(event["changed"], True)
+            self.assertIs(event["moved"], False)
+            self.assertNotEqual(event["before"]["root_sha256"], event["after"]["root_sha256"])
+        for revision in ("before", "after"):
+            self.assertEqual(old[revision]["root_sha256"], new[revision]["root_sha256"])
+        for event, y in zip((old, new), (170, 171)):
+            self.assertEqual(event["before"]["selector"], dict(kind="pixel", frame=0, x=378, y=y))
+        self.assertEqual(old["before"]["value"], "bd9890")
+        self.assertEqual(new["after"]["value"], old["before"]["value"])
+
     def test_nested_open_water_fleck(self):
         path = ROOT / "code/terrain/landscape.hvb"
         original = path.read_bytes()

@@ -295,6 +295,35 @@ generate a palette preview in the same run. Only that option needs
 Pillow. Keep the trusted root digest separately if you intend to
 verify the archive later. See [ADR 0046](adr/0046-motion-archive.md).
 
+## Watch a water fleck
+
+Run the following command on a POSIX host with the matched SDK. The
+check uses a private live VM and needs neither a window nor a phone.
+
+```sh
+python3 -IB tools/check_motion.py --watch
+```
+
+The JSON follows one change in tick 3 of seed 37. The second warm frame
+is the same tick in each generation.
+
+1. `change.explanation` identifies call 159 in `motion`. The edit rewires
+   its row input from node 80 to addition 570. Only visit 293 of `stroke`
+   in this frame sees a changed row.
+2. `watch.field` follows the write cursor to visible record 166 of 277
+   (zero based). The four-byte `y` at offset 2,660 changes from 170 to
+   171. A stroke can be clipped or split, so the visit number alone
+   would point to the wrong record.
+3. `watch.pixels` shows RGB `bd9890` moving from (378, 170) to (378, 171).
+   Each capture is a one-frame archive, so both selections use frame 0.
+   Each reports its own byte offset, graph page and archive roots.
+4. `watch.restored` confirms the original command stream and all 147,456
+   pixels returned byte for byte after undo.
+
+This mode includes the three selected values in the report. It discards
+the captures after comparison. Add `--chain` to route the same edit
+through two completed helper calls. See [the capture design](adr/0047-motion-watch.md).
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).

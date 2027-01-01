@@ -19,8 +19,8 @@ from hive import (LiveBuffer, LiveError, NodeCosts, OriginMap, Source, branch, c
                   loop, module, reload_point, reload_run, ret, trace_origins, unit)
 
 
-@fn
-def main():
+def meter_loop(observe=None):
+    """Build the production motion loop, optionally observing its completed strokes."""
     def buffer(size):
         return call("nil::std::collections::new_with_value", size, 0)
 
@@ -36,10 +36,18 @@ def main():
     def tick():
         generation = reload_point()
         branch(generation == 0, lambda: ret(0))
-        used = call("landscape::motion", strokes, mask, 37, 0, reload_run())
+        run = reload_run()
+        used = call("landscape::motion", strokes, mask, 37, 0, run)
         branch(used < 0, lambda: ret(1))
+        if observe is not None:
+            observe(run, background, strokes, used)
 
     return 0
+
+
+@fn
+def main():
+    return meter_loop()
 
 
 def generator_maps(terrain, files):
