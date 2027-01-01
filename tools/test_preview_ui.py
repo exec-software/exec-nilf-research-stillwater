@@ -2,6 +2,7 @@
 """Exercise the preview's decoder and state. DISPLAY also enables Tk integration."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -151,6 +152,7 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual(preview.headless(session, frame, 2, 3, tga(), play=(37, -42)), 0)
         events = [json.loads(line) for line in output.getvalue().splitlines()]
         frames = [e for e in events if e["event"] == "frame"]
+        self.assertTrue(all("data_graph" not in e for e in frames))
         self.assertEqual([(e["seed"], e["camera"], e["comparison"]["changed_pixels"])
                           for e in frames], [(37, -42, 0), (4568, -42, 0), (9719, -42, 0)])
         self.assertEqual(session.request_rerun.call_args_list, [
@@ -168,6 +170,120 @@ class PlaybackTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "interrupted"):
                 preview.headless(session, Path("unused.tga"), 1, 2, play=(37, 0))
             session.request_rerun.assert_not_called()
+
+    def test_graph_capture_validates_options_before_launch(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(preview, "launch") as launch:
+            new = Path(folder) / "fresh"
+            save = ["--headless", "--data-graphs", str(new)]
+            for args, message in [
+                (save[1:], "requires --headless"),
+                (["--headless", "--pixel", "0", "0"], "requires --data-graphs"),
+                (save + ["--pixel", "-1", "0"], "inside the scaled output"),
+                (save + ["--pixel", str(WIDTH), "0"], "inside the scaled output"),
+                (save + ["--scale", "3", "--pixel", "0", str(HEIGHT * 3)], "inside the scaled output"),
+                (["--headless", "--data-graphs", folder], folder),
+            ]:
+                with self.subTest(args=args), redirect_stderr(io.StringIO()) as output:
+                    with self.assertRaises(SystemExit):
+                        preview.main(args)
+                    self.assertIn(message, output.getvalue())
+            self.assertFalse(new.exists())
+            launch.assert_not_called()
+
+
+class FrameGraphTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            sdk = str(preview.hive_path(preview.sdk_root()))
+        except SystemExit as exc:
+            if os.environ.get("NIL_SDK"):
+                raise
+            raise unittest.SkipTest(str(exc)) from exc
+        sys.path.insert(0, sdk)
+        cls.addClassCleanup(sys.path.remove, sdk)
+        from hive.data import DataGraph
+        cls.graph = DataGraph
+
+    def test_headless_snapshots_the_checked_bytes_and_tracks_rows_across_runs(self):
+        first = tga(2)
+        second = bytearray(first)
+        second[-1] ^= 1
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as output:
+            root = Path(folder)
+            (root / "artifacts").mkdir()
+            frame = root / "artifacts/live.tga"
+            captures = root / "my graphs"
+            session = Mock(done=False, status=0, generation=1, pid=99)
+            session.read.side_effect = [{"event": "waiting", "run": i} for i in (1, 2)]
+            session.stop.side_effect = lambda: setattr(session, "done", True)
+            session.request_rerun.side_effect = lambda **_: frame.write_bytes(second)
+            frame.write_bytes(first)
+            with patch.object(preview, "ROOT", root), patch.object(preview.signal, "signal"), \
+                    patch.object(preview, "launch") as launch:
+                launch.return_value.__enter__.return_value = session
+                self.assertEqual(preview.main([
+                    "--headless", "--play", "--frames", "2", "--scale", "2",
+                    "--data-graphs", str(captures), "--pixel", "1023", "575",
+                ]), 0)
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            a, b = [e["data_graph"] for e in events if e["event"] == "frame"]
+            self.assertNotIn("diff", a)
+            self.assertEqual(b["previous_sha256"], a["sha256"])
+            self.assertEqual(b["diff"]["total"], 1)
+            self.assertEqual(b["diff"]["changed"], [575])
+            self.assertFalse(b["diff"]["truncated"])
+            for run, record, data in [(1, a, first), (2, b, second)]:
+                path = captures / f"g1-r{run}.hvd"
+                self.assertEqual(Path(record["path"]), path)
+                wire = path.read_bytes()
+                self.assertEqual(record["wire_bytes"], len(wire))
+                self.assertEqual(record["bytes"], len(data) - 18)
+                self.assertEqual(record["spans"], 576)
+                self.assertEqual(record["payloads"], 2 + run)
+                self.assertEqual(record["sha256"], hashlib.sha256(wire).hexdigest())
+                graph = self.graph.decode(wire, expected=record["sha256"])
+                self.assertEqual(graph.raw(), data[18:])
+                pixel = record["pixel"]
+                self.assertEqual(pixel["span"], 575)
+                self.assertEqual(pixel["offset"], len(data) - 21)
+                self.assertEqual(pixel["rgb"], data[-3:][::-1].hex())
+                offset = pixel["wire_offset"]
+                self.assertEqual(wire[offset:offset + 3], data[-3:])
+
+    def test_no_snapshot_on_rejection_incomplete_frame_or_collision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            frame = Path(folder) / "live.tga"
+            graphs = preview.FrameGraphs(Path(folder) / "snapshots")
+            session = Mock(pid=99, generation=2)
+
+            def observe(event):
+                session.read.return_value = event
+                return list(preview.observations(session, frame, 1, graphs=graphs))
+
+            frame.write_bytes(b"partial")
+            self.assertEqual(len(observe({"event": "rejected"})), 1)
+            self.assertEqual(observe({"event": "waiting", "exitCode": 1})[-1]["event"], "error")
+            with self.assertRaises(ValueError):
+                observe({"event": "waiting"})
+            self.assertEqual(list(graphs.directory.iterdir()), [])
+            frame.write_bytes(tga())
+            event = observe({"event": "waiting"})[-1]
+            path = graphs.directory / "g2-r1.hvd"
+            self.assertEqual(Path(event["data_graph"]["path"]), path)
+            original = path.read_bytes()
+            frame.write_bytes(tga()[:-1] + b"\x02")
+            with self.assertRaises(FileExistsError):
+                observe({"event": "waiting"})
+            self.assertEqual(path.read_bytes(), original)
+            session.generation = 3
+            next_graph = observe({"event": "waiting"})[-1]["data_graph"]
+            self.assertEqual(next_graph["diff"]["changed"], [HEIGHT - 1])
+            self.assertEqual(Path(next_graph["path"]).name, "g3-r1.hvd")
+            self.assertNotIn("pixel", next_graph)
+            frame.write_bytes(tga()[:18] + bytes(WIDTH * HEIGHT * 3))
+            diff = observe({"event": "waiting", "run": 2})[-1]["data_graph"]["diff"]
+            self.assertEqual(diff, {"total": HEIGHT, "changed": list(range(16)), "truncated": True})
 
 
 class SessionTests(unittest.TestCase):
