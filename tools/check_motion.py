@@ -216,7 +216,11 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
 
 
 def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False,
-          chain=False, watch=False, provenance=None, incremental=False):
+          chain=False, watch=False, provenance=None, incremental=False, with_background=False):
+    if with_background and provenance is None:
+        raise ValueError("--with-background requires --provenance")
+    incremental = incremental or with_background
+
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
@@ -318,7 +322,8 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
                     from motion_watch import save_provenance
                     result["provenance"] = save_provenance(
                         Path(folder), provenance, result["watch"], result["change"]["frame"], cursor, row,
-                        (before, bytes(scene)), (edited["reference"], bytes(candidate)))
+                        (before, bytes(scene)), (edited["reference"], bytes(candidate)),
+                        background=captures[0][2] if with_background else None)
             return result
         compare_probes(restored, before)
         try:
@@ -353,6 +358,8 @@ if __name__ == "__main__":
                         help="redraw only changed stroke footprints and check the full frame (implies --watch)")
     parser.add_argument("--provenance", type=Path, metavar="OUTPUT.hva",
                         help="save private snapshots and writer evidence for offline tracing (implies --watch)")
+    parser.add_argument("--with-background", action="store_true",
+                        help="embed the shared unpainted BGR24 image (requires --provenance, implies --incremental)")
     parser.add_argument("--nested", action="store_true",
                         help="trace the row through a temporary forwarding function (implies --explain)")
     parser.add_argument("--arithmetic", action="store_true",

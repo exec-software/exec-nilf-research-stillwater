@@ -1,5 +1,5 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
-"""Preview a pinned command buffer and its UTF-8 and stereo tracks over JSON lines."""
+"""Preview cues, stereo samples and optional pixels from a pinned command buffer."""
 
 import argparse
 from contextlib import contextmanager
@@ -16,12 +16,17 @@ MAX_LINE = 4096
 
 
 @contextmanager
-def open_session(capture, *, expected):
+def open_session(capture, *, expected, pixels=False):
     """Hold the baseline and borrowed input open through edits and final publication."""
     from hive.data_session import DataSession
 
     with open_tracks(capture, expected=expected, incremental=True) as (book, _):
-        with DataSession(book, sources={SOURCE: "draft-commands"}, targets=track_targets()) as session:
+        options = {}
+        if pixels:
+            from motion_pixels import frame_projection
+
+            options["projections"] = {"before-frame": ("preview-frame", SOURCE, frame_projection(book))}
+        with DataSession(book, sources={SOURCE: "draft-commands"}, targets=track_targets(), **options) as session:
             yield session
 
 
@@ -36,10 +41,26 @@ def _inspect(session, record):
                 right=audio.sample(record * FRAMES, 1).value, status=trace["status"], writer=writer)
 
 
+def _pixel(session, x, y):
+    try:
+        view = session.view("before-frame")
+    except ValueError as error:
+        raise ValueError("pixel queries require --pixels at startup") from error
+    pixel = view.pixel(0, x, y)
+    trace = session.trace("before-frame", pixel)
+    span, = trace["spans"]
+    # A scratch record has a source offset even though it has no observed writer.
+    path = span["path"]
+    record = path[1]["offset"] // RECORD.size if len(path) > 1 else None
+    return dict(x=x, y=y, rgb=pixel.value, record=record, status=trace["status"], writer=span["writer"])
+
+
 def request(session, command, output=None):
     """Run one validated request. Only the host can choose the publication path."""
     op = command.get("op")
     keys = command.keys()
+    if op == "pixel" and keys == {"op", "x", "y"}:
+        return _pixel(session, command["x"], command["y"])
     if op in ("inspect", "edit"):
         record = command.get("record")
         if type(record) is not int or not 0 <= record < session.view(SOURCE).size // RECORD.size:
@@ -112,11 +133,13 @@ def main(argv=None):
     parser.add_argument("capture", type=Path)
     parser.add_argument("--expect-root", required=True, help="trusted SHA-256 root of the input capture")
     parser.add_argument("--hive", type=Path, help="SDK hive.zip (default NIL_SDK or beside this script)")
+    parser.add_argument("--pixels", action="store_true",
+                        help="preview and save moving pixels from a --with-background capture")
     parser.add_argument("-o", "--output", type=Path, help="new capture path for an explicit freeze request")
     args = parser.parse_args(argv)
     try:
         load_library(args.hive)
-        with open_session(args.capture, expected=args.expect_root) as session:
+        with open_session(args.capture, expected=args.expect_root, pixels=args.pixels) as session:
             serve(session, sys.stdin.buffer, sys.stdout, output=args.output)
     except (ImportError, OSError, ValueError, RuntimeError, TypeError) as error:
         print(json.dumps(dict(ok=False, error=str(error))), file=sys.stderr)

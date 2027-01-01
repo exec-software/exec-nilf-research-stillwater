@@ -494,6 +494,64 @@ The session previews cues and stereo samples. Both recorded frames
 stay unchanged. Only `freeze` writes to the new path provided at startup.
 EOF discards any unpublished work. See [the session decision](adr/0051-track-sessions.md).
 
+## Edit a stroke and inspect the pixels
+
+Use the [matched SDK](../readme.md#build-the-toolchain). Save one tick
+including the unpainted background. The ordinary recording omits this
+asset. For the forwarded call path add `--chain` to the capture command.
+
+```sh
+work=$(mktemp -d)
+python3 -IB tools/check_motion.py --with-background --provenance "$work/tick.hva" > "$work/run.json"
+pin=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["provenance"]["root_sha256"])' < "$work/run.json")
+```
+
+Open the Tk editor. On a smaller display it uses the native 512 × 288
+frame. On a larger display it doubles each pixel.
+
+```sh
+python3 -IBS tools/stroke_studio.py "$work/tick.hva" --expect-root "$pin" --hive "$NIL_SDK/hive.zip"
+```
+
+Click the scene to move stroke 166. Shift-click a painted pixel to pick
+its visible owner. Use the arrow keys to move by one pixel, brackets to
+cycle through records and minus or plus to change width. Click the color
+swatch to recolor a stroke. The magnifier marks the first pixel. The
+two graphs show 64 stereo sample frames for this command. The numbers
+are the first left and right samples. **Before** and **Edited** restore
+recorded inputs. **Freeze** saves a new independent capture.
+
+For automation, use the same session through JSON lines. Each `pixel`
+query reports the displayed color, the visible command index and any
+observed writer. A background pixel has a null record. Coordinates
+start at the top left.
+
+```sh
+python3 -IBS tools/track_session.py "$work/tick.hva" --pixels --expect-root "$pin" \
+  --hive "$NIL_SDK/hive.zip" -o "$work/result.hva" <<'REQUESTS'
+{"op":"pixel","x":378,"y":170}
+{"op":"bind","source":"edited","revision":0}
+{"op":"pixel","x":378,"y":170}
+{"op":"pixel","x":378,"y":171}
+{"op":"edit","record":166,"y":181,"revision":1}
+{"op":"inspect","record":166}
+{"op":"pixel","x":378,"y":181}
+{"op":"undo","revision":2}
+{"op":"freeze","revision":3}
+REQUESTS
+```
+
+The recorded move restores the background at (378, 170) and puts the
+fleck at (378, 171). At row 181, the manual edit changes the cue and
+right sample to 2896. A later stroke, record **172**, covers the edited
+fleck. The pixel therefore reports record 172 and no observed writer.
+Undo restores the recording. Reopen the result through `hive.provenance`
+using the root from the freeze receipt. The `preview-frame` AVI should
+match `edited-frame` exactly. The original frames remain available.
+
+See [the editor decision](adr/0052-stroke-studio.md) for capture
+requirements, visibility and session lifetime.
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).

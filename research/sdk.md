@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/58b844b8bdd53ba8c589119a8c13535cdc15ff9d)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/5f6630121682bc2ab2d3d4a24f368df2fda52f36)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -41,6 +41,12 @@ The [interactive track preview](../docs/terrain.md#preview-stroke-edits-in-one-s
 keeps a `hive.data_session.DataSession` open over the original tracks.
 Use `bind` for recorded inputs and `patch` for unobserved scratch edits.
 After an edit, select the new cue from the current view before tracing it.
+
+The [stroke editor](../docs/terrain.md#edit-a-stroke-and-inspect-the-pixels)
+passes a terminal projection to `DataSession`. A callback supplies the
+frame edits and the current map of visible strokes. Capturing with
+`--with-background` keeps the bytes needed to restore exposed pixels.
+The Tk editor and the JSON lines driver share the same requests.
 
 The [production preview](../docs/adr/0040-production-reload.md) passes
 `production=True` to `LiveSession` through Djinn. The [palette driver](../tools/author_palette.py)

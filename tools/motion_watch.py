@@ -204,42 +204,54 @@ def _repaint(folder, frame, background, before, after):
 
 
 def _visible_spans(records):
-    """Mirror raster::stamp in submission order. Later commands cover earlier pixels."""
-    rows = defaultdict(lambda: [None] * WIDTH)
+    """Resolve overdraw only at endpoints, preserving the last submitted owner."""
+    rows = defaultdict(lambda: defaultdict(list))
     for index, (x, y, width, rgb) in enumerate(records):
         _check_stroke(x, y, width, rgb)
-        rows[y][x:x + width] = [index] * width
+        rows[y][x].append(index)
+        rows[y][x + width].append(index)
     for y in sorted(rows):
-        x = 0
-        for owner, pixels in groupby(rows[y]):
-            width = sum(1 for _ in pixels)
-            if owner is not None:
-                yield owner, x, y, width
-            x += width
+        active = set()
+        owner, start = None, 0
+        for x in sorted(rows[y]):
+            # Positive widths give each record two distinct boundaries. Ends
+            # and starts at the same column take effect together.
+            active.symmetric_difference_update(rows[y][x])
+            current = max(active, default=None)
+            if current != owner:
+                if owner is not None:
+                    yield owner, start, y, x - start
+                owner, start = current, x
 
 
-def save_provenance(folder, destination, watch, frame, cursor, row, before, edited):
+def save_provenance(folder, destination, watch, frame, cursor, row, before, edited, *, background=None):
     """Seal the two verified snapshots and the evidence for every observed write."""
     from hive import VisitIndex
-    from hive.archive import DataArchive
+    from hive.archive import DataArchive, pack_chunks
     from hive.provenance import Provenance
     from hive.views import AssetView
 
     book = Provenance()
     cursor, row = str(cursor), str(row)
     with ExitStack() as stack:
+        def asset(name, receipt):
+            path = folder / (name + ".hva")
+            archive = stack.enter_context(DataArchive.open(path, expected=receipt["root_sha256"]))
+            view = AssetView(archive)
+            book.asset(name, view)
+            return view
+
+        if background is not None:
+            # verify_watch checked equality across the two runs and restore.
+            # No stroke visit owns the unpainted, top-down BGR24 bytes.
+            if len(background) != FRAME_BYTES:
+                raise RuntimeError("Invalid background length")
+            asset("background", pack_chunks([background], folder / "background.hva", size=FRAME_BYTES))
+
         for revision, side, (reference, source) in (("before", "before", before), ("edited", "after", edited)):
             command_name, picture_name = revision + "-commands", revision + "-frame"
-
-            def asset(name, selection):
-                path = folder / (name + ".hva")
-                archive = stack.enter_context(DataArchive.open(path, expected=selection[side]["root_sha256"]))
-                view = AssetView(archive)
-                book.asset(name, view)
-                return view
-
-            commands = asset(command_name, watch["field"])
-            picture = asset(picture_name, watch["pixels"][0])
+            commands = asset(command_name, watch["field"][side])
+            picture = asset(picture_name, watch["pixels"][0][side])
             book.visits(revision, reference, source=source)
             records = list(RECORD.iter_unpack(commands.read(0, commands.size)))
             # The cursor is in i32 units. Validate every visit, including those that
