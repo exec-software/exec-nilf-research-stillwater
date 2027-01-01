@@ -3,6 +3,8 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +12,8 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import ROOT, hive_path, host_bin, sdk_root
+
+TICKS = range(2, 181, 2)
 
 
 def build(sdk, work, name, *options):
@@ -108,7 +112,7 @@ def clip(folder, destination):
     # Every second simulation tick gives 12 fps. Keep one palette across
     # scenes so stationary pixels do not flicker as the highlights change.
     frames = []
-    for tick in range(2, 181, 2):
+    for tick in TICKS:
         with Image.open(folder / f"{tick}.png") as frame:
             frames.append(frame.convert("RGB"))
     samples = Image.new("RGB", (512, 288 * 3))
@@ -123,9 +127,40 @@ def clip(folder, destination):
     print(f"Saved {destination}")
 
 
+def archive_clip(sdk, folder, destination):
+    """Publish the native, full-color frames only after a complete round trip."""
+    sys.path.insert(0, str(hive_path(sdk)))
+    from hive.archive import DataArchive
+    from hive.data import DataGraph
+    from hive.views import AssetView, pack_video
+
+    def frames():
+        for tick in TICKS:
+            png = folder / f"{tick}.png"
+            graph = DataGraph.from_png(png.read_bytes())
+            if (graph.width, graph.height) != (512, 288):
+                raise ValueError(f"unexpected frame dimensions at tick {tick}")
+            yield graph
+
+    with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
+        path = Path(stage) / "motion.hva"
+        receipt = pack_video(frames(), path, count=len(TICKS), fps=12)
+        with DataArchive.open(path, expected=receipt["root_sha256"]) as archive:
+            view = AssetView(archive)
+            if len(view.avi.offsets) != len(TICKS) or view.avi.fps_num != 12 * view.avi.fps_den:
+                raise ValueError("unexpected animation duration or frame rate")
+            for index, original in enumerate(frames()):
+                if view.frame(index).tga() != original.tga():
+                    raise ValueError(f"frame {index} differs from native tick {TICKS[index]}")
+        os.link(path, destination)  # Exclusive publication on the destination filesystem.
+    print(json.dumps(dict(receipt, saved=str(destination), verified_frames=len(TICKS))))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--gif", type=Path, help="new GIF path (requires Pillow)")
+    parser.add_argument("--archive", type=Path, metavar="NEW.hva",
+                        help="save and verify the 90 full-color animation frames as a data graph")
     parser.add_argument("--baseline", type=Path, metavar="PATH",
                         help="also compile and run a trusted prior landscape.hvb for five full loops")
     parser.add_argument("--flecks", type=int, help="set 0 to 339 water flecks in both temporary scenes")
@@ -137,9 +172,14 @@ def main():
                         help="verify the row after two completed calls (implies --returns)")
     args = parser.parse_args()
     fixed = args.arithmetic or args.returns or args.chain
-    if fixed and (args.baseline or args.gif or args.flecks is not None):
+    if fixed and (args.baseline or args.gif or args.archive or args.flecks is not None):
         mode = "--chain" if args.chain else "--returns" if args.returns else "--arithmetic"
-        parser.error(f"{mode} uses a fixed scene and cannot be combined with --baseline, --gif or --flecks")
+        parser.error(f"{mode} uses a fixed scene and cannot be combined with --baseline, --gif, --archive or --flecks")
+    if args.gif and args.archive and args.gif.resolve() == args.archive.resolve():
+        parser.error("--gif and --archive require separate output paths")
+    for output in (args.gif, args.archive):
+        if output and os.path.lexists(output):
+            parser.error(f"output already exists: {output}")
     if args.flecks is not None and not 0 <= args.flecks < 340:
         parser.error("--flecks must be between 0 and 339")
     sdk = sdk_root()
@@ -152,12 +192,14 @@ def main():
             if args.baseline or args.flecks is not None:
                 stage_baseline(sdk, work, args.baseline, flecks=args.flecks)
             program = build(sdk, work, "motion_check")
-            subprocess.run([program, *(["--frames"] if args.gif else [])],
+            subprocess.run([program, *(["--frames"] if args.gif or args.archive else [])],
                            check=True, cwd=work, timeout=120)
             if args.baseline:
                 compare(sdk, work)
             if args.gif:
                 clip(work, args.gif)
+            if args.archive:
+                archive_clip(sdk, work, args.archive)
     except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"verify_motion: {exc}\n")
 

@@ -262,6 +262,39 @@ The `--rerun` test checks six frames in two code generations. It changes the see
 
 The default live test uses a private source copy. With `--djinn` it runs the project driver against copies of both manifests. Without that flag it runs the SDK watcher directly. Both routes sample the `centerline` graph in Matrix’s inline source on every accepted revision. The value at node 6 moves from 164 to 180 in frame six and persists through frame seven. It checks the linked calls in all six directions between languages and both inline calls. It then edits the Ny summit, Matrix erosion, imported scattering graph, both inline graphs and the sail color one at a time. It also submits invalid Matrix and checks that the watcher keeps the last good frame until the error is repaired. It verifies the VM process ID, the frame and generation counters, and each new image. The optional `--native` comparison compiles an independent reference for each source revision and input combination.
 
+## Archive the animation
+
+The native motion check can save its three scenes as a full-color HVA1
+archive. Use the [matched Linux SDK](../readme.md#build-the-toolchain)
+with native compilation enabled. Run these commands from the Stillwater
+root. The example uses `jq` to read the final JSON receipt.
+
+```sh
+NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
+work="$(mktemp -d)"
+python3 -IB tools/verify_motion.py --archive "$work/clip.hva" > "$work/check.log"
+root="$(tail -n 1 "$work/check.log" | jq -er .root_sha256)"
+export PYTHONPATH="$NIL_SDK/hive.zip"
+python3 -B -m hive.views inspect "$work/clip.hva" --pixel 20 144 81 --expect-root "$root"
+python3 -B -m hive.views frame "$work/clip.hva" --frame 20 --format png \
+  --expect-root "$root" -o "$work/frame.png"
+python3 -B -m hive.archive export "$work/clip.hva" --expect-root "$root" -o "$work/clip.avi"
+```
+
+Each seed contributes 30 frames in order, starting with 37, then 4568
+and 9719. At 12 frames per second, the clip runs for 7.5 seconds. Frame
+and pixel coordinates start at zero. Frame 20 is seed 37 at tick 42.
+With the default scene, pixel `(144, 81)` has RGB value `f39880` and
+stored BGR bytes `8098f3`. The query also reports its logical offset,
+archive segment, page and physical byte position.
+
+The exporter checks all 90 frames against the native output before
+publishing the archive. It requires a new path and uses neither Pillow
+nor FFmpeg. Add `--gif "$work/preview.gif"` to the motion check to
+generate a palette preview in the same run. Only that option needs
+Pillow. Keep the trusted root digest separately if you intend to
+verify the archive later. See [ADR 0046](adr/0046-motion-archive.md).
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).
