@@ -9,10 +9,10 @@ import tempfile
 from pathlib import Path
 
 if __package__:
-    from .frame_io import read_frame
+    from .frame_io import HEIGHT, WIDTH, read_frame
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from frame_io import read_frame
+    from frame_io import HEIGHT, WIDTH, read_frame
 
 # Hash of the complete 512 x 288 TGA, including the orientation descriptor.
 FRAMES = {
@@ -76,15 +76,19 @@ def verify(command, root):
             raise AssertionError(f"Frame changed for seed {seed}, camera {camera}")
 
     scaled = root / "wide view.tga"
-    # Without a watcher, --live should render once with the same argument defaults.
-    if run("--live", scaled, 37, 0, 2) != f"Saved {scaled}\n":
-        raise AssertionError("The save message did not preserve the output path")
-    actual = read_frame(scaled, 2)[18:]
-    for y in range(288):
-        row = baseline[18 + y * 1536 : 18 + (y + 1) * 1536]
-        doubled = b"".join(row[x : x + 3] * 2 for x in range(0, len(row), 3))
-        if actual[y * 6144 : (y + 1) * 6144] != doubled * 2:
-            raise AssertionError(f"Scaled row {y} differs from the default scene")
+    # Validate every copy of every pixel, including the final row and column.
+    # Without a watcher, --live should render once with the same defaults.
+    for scale in (2, 3):
+        if run("--live", scaled, 37, 0, scale) != f"Saved {scaled}\n":
+            raise AssertionError("The save message did not preserve the output path")
+        actual = read_frame(scaled, scale)[18:]
+        block = WIDTH * 3 * scale * scale
+        for y in range(HEIGHT):
+            start = 18 + y * WIDTH * 3
+            row = baseline[start:start + WIDTH * 3]
+            wide = b"".join(row[x:x + 3] * scale for x in range(0, len(row), 3))
+            if actual[y * block:(y + 1) * block] != wide * scale:
+                raise AssertionError(f"Row {y} at scale {scale} differs from the default scene")
     run("missing/destination.tga", status=1)
     print("Stillwater render, scaling, seed, camera, input and write checks passed.")
 

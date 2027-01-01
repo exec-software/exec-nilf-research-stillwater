@@ -111,15 +111,37 @@ class MotionOrigins(unittest.TestCase):
                                     function="motion", helper="fleck")
         self.assertGreater(named["total"], 0)
 
-        # Each inline loop belongs to its own with statement in save.
-        save = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "save")
-        lines = {n.lineno for n in ast.walk(save) if isinstance(n, ast.With)}
+        # The shipped writer loops only over the header. Its six-argument
+        # pack call must point to the helper line that emitted it.
+        helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "write_tga")
+        header = next(n for n in helper.body if isinstance(n, ast.With))
+        pack = next(n for n in ast.walk(helper) if isinstance(n, ast.Constant)
+                    and n.value == "nil::std::image::try_pack_bgr24")
+        main = self.source(TERRAIN / "main.hvb")
+        origins = maps["main.hvb"]
+
+        def locations(source, mapping, opcode, arity=None):
+            result = []
+            for node in source.nodes("save"):
+                if node["name"] != opcode or (arity is not None and len(node["inputs"]) != arity):
+                    continue
+                point = mapping.locate("save", node["id"])
+                result.append((point["path"], point["helper"], point["line"]))
+            return result
+
+        def location(node):
+            return BUILDER.as_posix(), helper.name, node.lineno
+
+        self.assertEqual(locations(main, origins, "g_loop"), [location(header)])
+        self.assertEqual(locations(main, origins, "g_call", 6), [location(pack)])
+
+        # Trace the old graph too. Each nested loop must keep its own line.
+        with self.profile.trace_origins(root=ROOT) as trace:
+            reference = runpy.run_path(str(ROOT / BUILDER))["scalar_writer"]()
+        scalar = main.replace_graph("save", reference)
+        lines = [location(n) for n in ast.walk(helper) if isinstance(n, ast.With)]
         self.assertEqual(len(lines), 3)
-        loops = [maps["main.hvb"].locate("save", node["id"])
-                 for node in self.source(TERRAIN / "main.hvb").nodes("save") if node["name"] == "g_loop"]
-        self.assertEqual({p["line"] for p in loops}, lines)
-        for point in loops:
-            self.assertEqual((point["path"], point["helper"]), (BUILDER.as_posix(), "save"))
+        self.assertCountEqual(locations(scalar, trace.bind(scalar), "g_loop"), lines)
 
     def test_live_comparison_joins_each_revision_to_its_builder(self):
         report = json.loads(self.cli(

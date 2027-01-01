@@ -1,8 +1,9 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
-"""Compare the portable row loop with whole rectangles on one full frame.
+"""Compare rectangle or image writer graphs on a complete Stillwater frame.
 
 By default, borrow just box from the shipped landscape module. With
 --baseline, borrow box and atmosphere from a trusted earlier main.hvb.
+Use --writer to swap only save with the original per-pixel implementation.
 Each delta is the current VM instruction count minus the baseline count.
 Add --pairs to time unprofiled VM renders. Every frame must match exactly.
 """
@@ -19,21 +20,21 @@ import tempfile
 from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from frame_io import compare_frames, read_frame
+from frame_io import read_frame
 from nil_paths import ROOT, hive_path, sdk_root
 
 GRAPHS = ("box", "atmosphere")
-SEED, CAMERA, SCALE = 37, 0, 1
+SEED, CAMERA = 37, 0
 
 
-def capture(profiler, entry, source):
+def capture(profiler, entry, source, graphs, scale):
     # Reuse the same paths and require a fresh frame from each invocation.
     entry.write_bytes(bytes(source))
     frame = entry.parent / "frame.tga"
     frame.unlink(missing_ok=True)
     run = subprocess.run(
         [profiler, "--counts-only", entry, "--by-function", "--limit", "128",
-         "--", frame, str(SEED), str(CAMERA), str(SCALE)],
+         "--", frame, str(SEED), str(CAMERA), str(scale)],
         cwd=entry.parent, capture_output=True, text=True, timeout=420,
     )
     if run.returncode:
@@ -42,17 +43,17 @@ def capture(profiler, entry, source):
     if report["metric"] != "instructions" or report["truncated"]:
         raise ValueError("expected a complete instruction profile by function")
     counts = {"total": report["instructions"]}
-    for name in GRAPHS:
+    for name in graphs:
         rows = [row for row in report["functions"]
                 if row["file"] == entry.name and row["function"] == name]
         if len(rows) != 1:
             raise ValueError(f"expected one profile row for {entry.name} {name}")
         counts[name] = rows[0]["instructions"]
-    counts["other"] = counts["total"] - sum(counts[name] for name in GRAPHS)
-    return counts, read_frame(frame, SCALE)
+    counts["other"] = counts["total"] - sum(counts[name] for name in graphs)
+    return counts, read_frame(frame, scale)
 
 
-def time_vm(sdk, entry, previous, current, reference, pairs):
+def time_vm(sdk, entry, previous, current, reference, pairs, scale):
     # resource is POSIX-only. Counts are still available without this option.
     import resource
 
@@ -73,11 +74,11 @@ def time_vm(sdk, entry, previous, current, reference, pairs):
         for name in (reversed(images) if pair % 2 else images):
             frame.unlink(missing_ok=True)
             command = [sdk / "nilinterpreter", "--strict-bounds", images[name], "--",
-                       frame, str(SEED), str(CAMERA), str(SCALE)]
+                       frame, str(SEED), str(CAMERA), str(scale)]
             start_cpu, start = cpu(), perf_counter()
             subprocess.run(command, check=True, timeout=240, stdout=subprocess.DEVNULL)
             elapsed, used = perf_counter() - start, cpu() - start_cpu
-            if read_frame(frame, SCALE) != reference:
+            if read_frame(frame, scale) != reference:
                 raise ValueError(f"timed {name} frame differs in pair {pair + 1}")
             samples[name].append(dict(cpu_ms=round(used * 1000, 2), wall_ms=round(elapsed * 1000, 2)))
     medians = {name: {key: round(median(row[key] for row in rows), 2) for key in rows[0]}
@@ -85,7 +86,11 @@ def time_vm(sdk, entry, previous, current, reference, pairs):
     return dict(pairs=pairs, medians=medians, samples=samples)
 
 
-def measure(baseline=None, pairs=0):
+def measure(baseline=None, pairs=0, *, writer=False, scale=1):
+    if writer and baseline is not None:
+        raise ValueError("choose either a writer or rectangle comparison")
+    if scale not in (1, 2, 3):
+        raise ValueError("pixel scale must be 1, 2 or 3")
     sdk = sdk_root()
     if not (sdk / "hive.zip").is_file() or not (sdk / "nilprofile").is_file():
         raise ValueError("set NIL_SDK to a complete Djinn package containing nilprofile")
@@ -98,22 +103,27 @@ def measure(baseline=None, pairs=0):
         assembler = sdk / "nilassembler"
         current = Source(entry, assembler=assembler, compiler=sdk / "nilcompiler",
                          includes=(terrain, sdk / "nilstd"))
-        # Both programs use today's imports, entry and tests. In the default
-        # comparison even the atmosphere graph stays fixed.
-        selected = ("box",) if baseline is None else GRAPHS
-        old = Source(terrain / "landscape.hvb" if baseline is None else baseline,
-                     assembler=assembler)
-        previous = current.replace_graphs({name: old.graph_declaration(name) for name in selected})
+        # Use today's imports, entry and tests in both programs.
+        if writer:
+            from sculpt import scalar_writer
+            graphs = selected = ("save",)
+            previous = current.replace_graph("save", scalar_writer())
+        else:
+            graphs = GRAPHS
+            selected = ("box",) if baseline is None else graphs
+            old = Source(terrain / "landscape.hvb" if baseline is None else baseline,
+                         assembler=assembler)
+            previous = current.replace_graphs({name: old.graph_declaration(name) for name in selected})
         if not current.same_except(previous, *selected):
-            raise ValueError("unexpected changes outside the selected drawing graphs")
-        before, reference = capture(sdk / "nilprofile", entry, previous)
-        after, frame = capture(sdk / "nilprofile", entry, current)
+            raise ValueError("unexpected changes outside the selected graphs")
+        before, reference = capture(sdk / "nilprofile", entry, previous, graphs, scale)
+        after, frame = capture(sdk / "nilprofile", entry, current, graphs, scale)
         if frame != reference:
-            diff = compare_frames(reference, frame)
-            raise ValueError(f"render changed at {diff.changed} pixels within {diff.bounds}")
-        timings = time_vm(sdk, entry, previous, current, reference, pairs) if pairs else None
+            first = next(i for i, (a, b) in enumerate(zip(reference, frame)) if a != b)
+            raise ValueError(f"frame differs at byte {first} at scale {scale}")
+        timings = time_vm(sdk, entry, previous, current, reference, pairs, scale) if pairs else None
     result = {
-        "seed": SEED, "camera": CAMERA, "scale": SCALE,
+        "seed": SEED, "camera": CAMERA, "scale": scale,
         "replaced_graphs": list(selected),
         "identical_tga": True, "tga_sha256": hashlib.sha256(frame).hexdigest(),
         "vm_instructions": {
@@ -128,14 +138,18 @@ def measure(baseline=None, pairs=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--baseline", type=Path, metavar="MAIN.HVB",
-                        help="borrow box and atmosphere from an earlier trusted main.hvb")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--baseline", type=Path, metavar="MAIN.HVB",
+                      help="borrow box and atmosphere from an earlier trusted main.hvb")
+    mode.add_argument("--writer", action="store_true", help="compare per-pixel and packed output")
+    parser.add_argument("--scale", type=int, choices=(1, 2, 3), default=1, help="output pixel scale")
     parser.add_argument("--pairs", type=int, default=0,
                         help="alternate unprofiled VM renders for N pairs on POSIX (default 0)")
     args = parser.parse_args()
     if args.pairs < 0:
         parser.error("--pairs must be nonnegative")
     try:
-        print(json.dumps(measure(args.baseline, args.pairs), indent=2))
+        report = measure(args.baseline, args.pairs, writer=args.writer, scale=args.scale)
+        print(json.dumps(report, indent=2))
     except (ImportError, KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"profile_fills: {exc}\n")
