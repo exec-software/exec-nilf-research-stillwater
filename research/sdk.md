@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/e8c279ad5ad5f7bd205e214dd91fae24a9bf6159)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/e9298a71ec6ef84cb34fd7c5ea3c8a4998b49893)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -22,6 +22,13 @@ The [graph comparison](../docs/terrain.md#compare-two-motion-graphs) pairs
 locate strict selections and count actual calls before and after an edit.
 `bright.choose(lambda: warm(), lambda: cool())` runs only one color
 calculation in the VM. `bright.select(warm(), cool())` runs both.
+
+In [the terrain update](../docs/terrain.md#replay-a-terrain-update),
+`all_of_values(depth < 83, alt > 0)` combines two comparisons that are
+safe to run every time. Each comparison runs once. Use `all_of` with
+a deferred second check when the first condition protects a lookup,
+a division or a call. The same distinction applies to `any_of_values`
+and `any_of`.
 
 The [generator profile](../docs/terrain.md#trace-a-hot-line-to-the-generator)
 uses `trace_origins` to associate graph operations with helpers. Follow a

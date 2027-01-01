@@ -11,6 +11,7 @@ from nil_paths import ROOT, hive_path, sdk_root
 sys.path.insert(0, str(hive_path(sdk_root())))
 from hive import (
     all_of,
+    all_of_values,
     any_of,
     array,
     branch,
@@ -49,10 +50,6 @@ MAX_SAMPLES = GRID_ROWS * ((W + 2 * GRID_MARGIN + GRID_STEP - 1) // GRID_STEP)
 
 def when(condition):
     return lambda body: branch(condition, body)
-
-
-def both(a, b):
-    return a.select(b, False)
 
 
 # Public functions in contours.hvb are shared by all three languages.
@@ -249,7 +246,7 @@ def stars_and_moon(p, sun, seed):
             dx = x - 8
             cut = dx * dx + shadow
 
-            @when(both(radius <= 16 * 16, cut > 16 * 16))
+            @when(all_of_values(radius <= 16 * 16, cut > 16 * 16))
             def crescent():
                 p[start + x] = (radius > 15 * 15).select(0xC0D8FF, 0xFFF4C7)
 
@@ -438,8 +435,8 @@ def elevation(u, depth, seed):
         dx = call("contours::distance", u - 168)
         dz = call("contours::distance", depth - 43)
         shelf = 15 - dx // 9 - dz // 2
-        stepped = both(shelf > h, shelf < 11).select(shelf, h)
-        return both(dx < 35, dz < 6).select(11, stepped)
+        stepped = all_of_values(shelf > h, shelf < 11).select(shelf, h)
+        return all_of_values(dx < 35, dz < 6).select(11, stepped)
 
     return choose(trail(u, depth), lambda: (67 - depth) // 2, hills)
 
@@ -455,7 +452,7 @@ def grid(cam):
             @span(-144 + (depth % 2) * 4, W + 144, GRID_STEP)
             def visit(u):
                 x = u - cam
-                branch(both(x > -margin, x < W + margin), lambda: body(x, u, depth))
+                branch(all_of_values(x > -margin, x < W + margin), lambda: body(x, u, depth))
 
     return emit
 
@@ -471,7 +468,7 @@ def reflection(p: "array<i32>", seed, cam, samples: "array<i32>"):
         index.v = index.v + 1
 
         # Deeper reflections start below the bottom of the lake.
-        @when(both(depth < 83, alt > 0))
+        @when(all_of_values(depth < 83, alt > 0))
         def silhouette():
             y = 123 + depth * 2
             height = alt * 2 + call("contours::scatter", u, depth, seed) % 7 + 5
@@ -492,7 +489,7 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
         y = ground - alt * 4
         n = call("contours::scatter", u, depth, seed)
 
-        @when(both(alt > 0, y < H + 35))
+        @when(all_of_values(alt > 0, y < H + 35))
         def voxel():
             warm = n % 3 == 0
             dark = warm.select(0x523955, 0x45334F)
@@ -503,11 +500,11 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
             is_path = trail(u, depth)
             top = is_path.select(0xFFB958, (n % 4 == 0).select(zone + 0x0A0C03, zone))
             column(p, x, y, alt * 4, top, light, dark)
-            branch(both(alt > 2, n % 4 == 1), lambda: line(p, x + 1, y + 2, 3, 0xE38445))
-            branch(both(alt > 3, n % 4 == 2), lambda: line(p, x - 2, y - 1, 3, 0xE8AC5C))
+            branch(all_of_values(alt > 2, n % 4 == 1), lambda: line(p, x + 1, y + 2, 3, 0xE38445))
+            branch(all_of_values(alt > 3, n % 4 == 2), lambda: line(p, x - 2, y - 1, 3, 0xE8AC5C))
 
             # Check clearance only where a pine could actually grow.
-            grow = both(n < (alt < 7).select(80, 156), alt >= 3)
+            grow = all_of_values(n < (alt < 7).select(80, 156), alt >= 3)
 
             def outside_lookout():
                 return any_of(
@@ -523,16 +520,16 @@ def terrain(p: "array<i32>", seed, cam, samples: "array<i32>"):
                 needles = (depth < 29).select(0x88526A, warm.select(0x4A7062, 0x40535A))
                 fir(p, x, y, h, needles, shadow)
 
-            branch(both(depth == 43, u == 164), lambda: lookout(p, x, y))
+            branch(all_of_values(depth == 43, u == 164), lambda: lookout(p, x, y))
 
-            @when(both(is_path, depth % 5 == 4))
+            @when(all_of_values(is_path, depth % 5 == 4))
             def lantern():
                 box(p, x + 1, y - 9, 2, 9, 0x543149)
                 box(p, x, y - 9, 4, 3, 0xFF9B3F)
                 box(p, x + 1, y - 9, 2, 2, 0xFFEFA0)
                 line(p, x, y - 10, 4, 0x51314A)
 
-        branch(both(alt == 0, ground < H), lambda: line(p, x - 2, ground + 3, n % 7 + 5, 0xFEB372))
+        branch(all_of_values(alt == 0, ground < H), lambda: line(p, x - 2, ground + 3, n % 7 + 5, 0xFEB372))
 
 
 @fn(defer=True)
@@ -853,6 +850,8 @@ def render(p: "array<i32>", path: str, seed, cam, scale, samples: "array<i32>", 
     return save(p, path, scale, out)
 
 
+# The VM may be paused inside this loop during an upgrade. Preserve the
+# entry graph's IDs and literal bindings across changes to the drawing code.
 @fn
 def main():
     usage = current()(
@@ -898,7 +897,7 @@ def main():
     def frame_boundary():
         generation = choose(live, reload_point, lambda: 0)
         # Ordinary VM/native runs render once. A zero after a live frame is shutdown.
-        break_if(both(generation == 0, frames.v > 0))
+        break_if((generation == 0).select(frames.v > 0, False))
         count = call("nil::std::system::arg_count").cast("i32")
         branch(count > 4 + offset, invalid)
 
