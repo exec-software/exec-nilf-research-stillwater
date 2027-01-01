@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/5f6630121682bc2ab2d3d4a24f368df2fda52f36)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/eb9ccd020a9d1a30b0e31cab15922594bb95c796)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -47,6 +47,13 @@ passes a terminal projection to `DataSession`. A callback supplies the
 frame edits and the current map of visible strokes. Capturing with
 `--with-background` keeps the bytes needed to restore exposed pixels.
 The Tk editor and the JSON lines driver share the same requests.
+
+The [native comparison](../docs/adr/0053-native-graph-queries.md)
+uses the same SDK's `hivepick` and `hive.zip`. The framework command
+`./djinn package --workload ai` also packages both files with a VM
+build and the freestanding span function. Use that extracted directory
+for the checker's `--sdk` argument. Recording a fresh capture still
+requires the full SDK.
 
 The [production preview](../docs/adr/0040-production-reload.md) passes
 `production=True` to `LiveSession` through Djinn. The [palette driver](../tools/author_palette.py)
