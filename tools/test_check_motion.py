@@ -6,10 +6,27 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nil_paths import ROOT, hive_path, sdk_root
+
+
+class WriterMap(unittest.TestCase):
+    def test_clipped_and_split_writes(self):
+        from motion_watch import _command_runs, _visible_spans
+        # Hits 1 and 3 emit nothing. Hit 2 emits two records and the last hit one.
+        self.assertEqual(list(_command_runs([0, 0, 8, 8], 3)), [(2, 0, 8), (4, 8, 12)])
+        for invalid in ([], [4], [0, 2], [0, 4, 0], [0, None], [0, 16], [False]):
+            with self.subTest(cursors=invalid), self.assertRaises(RuntimeError):
+                list(_command_runs(invalid, 3))
+        # Even when colors agree, an intervening overwrite splits the first run.
+        strokes = [(7, 2, 4, 4), (8, 2, 2, 5), (8, 2, 2, 4)]
+        self.assertEqual(list(_visible_spans(strokes)), [(0, 7, 2, 1), (2, 8, 2, 2), (0, 10, 2, 1)])
+        for invalid in ((511, 2, 2, 0), (-1, 0, 2, 0), (0, 288, 1, 0), (0, 1, 0, 0), (0, 0, 1, 1 << 24)):
+            with self.subTest(record=invalid), self.assertRaises(RuntimeError):
+                list(_visible_spans([invalid]))
 
 
 @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
@@ -76,6 +93,52 @@ class MotionTrace(unittest.TestCase):
             self.assertEqual(event["before"]["selector"], dict(kind="pixel", frame=0, x=378, y=y))
         self.assertEqual(old["before"]["value"], "bd9890")
         self.assertEqual(new["after"]["value"], old["before"]["value"])
+
+    def test_reopen_pixel_writers(self):
+        from motion_watch import LAYOUT, RECORD
+
+        with tempfile.TemporaryDirectory(prefix="stillwater trace ") as tmp:
+            path = Path(tmp) / "tick.hva"
+            report = self.check_motion("--provenance", path)
+            # The capture process and its private VM have exited. Read just the file.
+            sys.path.insert(0, str(hive_path(sdk_root())))
+            from hive.provenance import Provenance
+
+            pin = report["provenance"]["root_sha256"]
+            with Provenance.open(path, expected=pin) as book:
+                self.assertEqual(book.source("before"), (ROOT / "code/terrain/landscape.hvb").read_bytes())
+                self.assertNotEqual(book.source("before"), book.source("edited"))
+                for revision, row, generation in (("before", 170, 1), ("edited", 171, 2)):
+                    name = revision + "-frame"
+                    image = book.view(name)
+                    commands = book.view(revision + "-commands")
+                    raw = commands.read(0, commands.size)
+                    self.assertEqual(len(raw), 277 * RECORD.size)
+                    writers, visible = [], {}
+                    for index, (x, y, width, color) in enumerate(RECORD.iter_unpack(raw)):
+                        field = commands.field(LAYOUT, index, "y")
+                        span, = book.trace(revision + "-commands", field)["spans"]
+                        writer = span["writer"]
+                        self.assertEqual((writer["generation"], writer["frame"]), (generation, 2))
+                        self.assertEqual(writer["target"], report["target"])
+                        writers.append(writer)
+                        for column in range(x, x + width):
+                            visible[column, y] = index, f"{color:06x}"
+                    self.assertEqual(len(visible), 1251)
+                    self.assertEqual(len({index for index, color in visible.values()}), 273)
+                    for (x, y), (index, color) in visible.items():
+                        pixel = image.pixel(0, x, y)
+                        self.assertEqual(pixel.value, color)
+                        span, = book.trace(name, pixel)["spans"]
+                        self.assertEqual(span["path"][-1], dict(asset=revision + "-commands",
+                                                               offset=index * RECORD.size, length=RECORD.size))
+                        self.assertEqual(span["writer"], writers[index])
+                    self.assertEqual(visible[378, row], (166, "bd9890"))
+                    self.assertEqual(writers[166]["hit"], 293)
+                    self.assertEqual(writers[166]["callers"], [report["change"]["explanation"]["caller"]])
+                    background = image.pixel(0, 378, 171 if row == 170 else 170)
+                    span, = book.trace(name, background)["spans"]
+                    self.assertIsNone(span["writer"])
 
     def test_nested_open_water_fleck(self):
         path = ROOT / "code/terrain/landscape.hvb"
