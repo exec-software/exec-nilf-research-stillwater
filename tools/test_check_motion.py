@@ -28,6 +28,39 @@ class WriterMap(unittest.TestCase):
             with self.subTest(record=invalid), self.assertRaises(RuntimeError):
                 list(_visible_spans([invalid]))
 
+    def test_dirty_overlap_and_exposure(self):
+        from motion_watch import FRAME_BYTES, RECORD, _dirty_spans
+
+        # Moving the middle stroke exposes the first one and the true background.
+        # The last command still hides part of the move in both revisions.
+        background = bytes.fromhex("010203") * (FRAME_BYTES // 3)
+        first = RECORD.pack(1, 0, 2, 0xA1B2C3)
+        last = RECORD.pack(4, 0, 2, 0x001122)
+        before = first + RECORD.pack(2, 0, 3, 0x445566) + last
+        after = first + RECORD.pack(4, 0, 3, 0x445566) + last
+        self.assertEqual(list(_dirty_spans(background, before, after)),
+                         [(2, 0, bytes.fromhex("c3b2a1 010203 221100 221100 665544"))])
+        self.assertEqual(list(_dirty_spans(background, after, after)), [])
+        # An entirely hidden change still gets replayed. Its BGR value stays the same.
+        covered = RECORD.pack(4, 0, 1, 1) + last
+        changed = RECORD.pack(4, 0, 1, 2) + last
+        self.assertEqual(list(_dirty_spans(background, covered, changed)), [(4, 0, bytes.fromhex("221100"))])
+
+    def test_dirty_split_and_clipped_commands(self):
+        from motion_watch import FRAME_BYTES, RECORD, _dirty_spans
+
+        background = bytes(FRAME_BYTES)
+        # A clipped call writes no records. Its replacement emits two separated runs.
+        split = RECORD.pack(0, 287, 1, 0xffffff) + RECORD.pack(511, 287, 1, 0x112233)
+        self.assertEqual(list(_dirty_spans(background, b"", split)),
+                         [(0, 287, bytes.fromhex("ffffff")), (511, 287, bytes.fromhex("332211"))])
+        self.assertEqual(list(_dirty_spans(background, split, b"")),
+                         [(0, 287, bytes(3)), (511, 287, bytes(3))])
+        with self.assertRaises(RuntimeError):
+            list(_dirty_spans(background, RECORD.pack(-1, 287, 1, 0), b""))
+        with self.assertRaises(RuntimeError):
+            list(_dirty_spans(b"", split, split))
+
 
 @unittest.skipUnless(os.name == "posix", "Live sessions require a POSIX host")
 class MotionTrace(unittest.TestCase):
@@ -74,6 +107,7 @@ class MotionTrace(unittest.TestCase):
         self.assertEqual(report["change"]["explanation"]["caller"],
                          dict(file="landscape.hvb", function="motion", id=159))
         watch = report["watch"]
+        self.assertNotIn("incremental", watch)
         self.assertEqual((watch["tick"], watch["cursor"], watch["record"]), (3, 664, 166))
         self.assertIs(watch["restored"], True)
         field = watch["field"]
@@ -93,6 +127,22 @@ class MotionTrace(unittest.TestCase):
             self.assertEqual(event["before"]["selector"], dict(kind="pixel", frame=0, x=378, y=y))
         self.assertEqual(old["before"]["value"], "bd9890")
         self.assertEqual(new["after"]["value"], old["before"]["value"])
+
+    def test_incremental_watch(self):
+        with tempfile.TemporaryDirectory(prefix="incremental motion ") as tmp:
+            path = Path(tmp) / "tick.hva"
+            report = self.check_motion("--incremental", "--chain", "--provenance", path)
+            self.assertTrue(path.is_file())
+            watch = report["watch"]
+            stats = watch["incremental"]
+            self.assertEqual(stats["frame_pixels"], 512 * 288)
+            self.assertEqual(stats["dirty_pixels"], 2)
+            self.assertEqual(stats["reused_pixels"], 512 * 288 - 2)
+            self.assertEqual(stats["changed_pixels"], 2)
+            self.assertEqual(stats["changed_bytes"], 6)
+            self.assertEqual(stats["patches"], 2)
+            self.assertEqual(stats["changed_segments"], 1)
+            self.assertEqual(stats["root_sha256"], watch["pixels"][0]["after"]["root_sha256"])
 
     def test_reopen_pixel_writers(self):
         from motion_watch import LAYOUT, RECORD

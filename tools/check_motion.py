@@ -216,17 +216,17 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
 
 
 def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False,
-          chain=False, watch=False, provenance=None):
+          chain=False, watch=False, provenance=None, incremental=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
     terrain = ROOT / "code/terrain"
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
-    watch = watch or provenance is not None
+    watch = watch or incremental or provenance is not None
     if watch:
         from motion_watch import meter, read_capture, verify_watch
-        files["meter.hvb"] = meter()
+        files["meter.hvb"] = meter(incremental=incremental)
         files["raster.ny"] = (ROOT / "mobile/src/raster.ny").read_bytes()
         captures = []
     else:
@@ -288,7 +288,7 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
             if live.vm.run != 4:
                 raise RuntimeError("Expected one warmup and three animation ticks per revision")
             if watch:
-                captures.append(read_capture(Path(folder) / "tick.bin"))
+                captures.append(read_capture(Path(folder) / "tick.bin", incremental=incremental))
             return report
 
         # Run one prepares the scene after each revision. Warm runs 2, 3
@@ -313,7 +313,7 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
             if watch:
                 cursor = scene.parameters("stroke").index("at") + 1
                 result["watch"] = verify_watch(Path(folder), captures, before,
-                                               edited["differences"][0], cursor, row)
+                                               edited["differences"][0], cursor, row, incremental=incremental)
                 if provenance is not None:
                     from motion_watch import save_provenance
                     result["provenance"] = save_provenance(
@@ -349,6 +349,8 @@ if __name__ == "__main__":
                         help="trace the changed row to its caller and verify the edit (implies --all-visits)")
     parser.add_argument("--watch", action="store_true",
                         help="connect the changed visit to its stroke data and displayed pixels (implies --explain)")
+    parser.add_argument("--incremental", action="store_true",
+                        help="redraw only changed stroke footprints and check the full frame (implies --watch)")
     parser.add_argument("--provenance", type=Path, metavar="OUTPUT.hva",
                         help="save private snapshots and writer evidence for offline tracing (implies --watch)")
     parser.add_argument("--nested", action="store_true",

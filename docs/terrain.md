@@ -400,6 +400,56 @@ The [offline track decision](adr/0049-motion-tracks.md) covers the
 encoding, limits and interpretation. Keep the full capture private.
 An exported track contains the chosen data without the graph source.
 
+## Rebuild only the affected ranges
+
+Use the [matched SDK](../readme.md#build-the-toolchain) and a new
+private directory. This check reads the background from the live
+meter, repaints the old and new footprints and checks the result
+against the full edited frame. Add `--chain` for a forwarded call.
+
+```sh
+work=$(mktemp -d)
+export PYTHONPATH="$NIL_SDK/hive.zip"
+python3 -IB tools/check_motion.py --incremental --provenance "$work/tick.hva" > "$work/run.json"
+pin=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["provenance"]["root_sha256"])' < "$work/run.json")
+python3 -IBS tools/motion_tracks.py "$work/tick.hva" --expect-root "$pin" \
+  --incremental -o "$work/delta.hva" > "$work/delta.json"
+python3 -IBS tools/motion_tracks.py "$work/tick.hva" --expect-root "$pin" \
+  -o "$work/full.hva" > "$work/full.json"
+cmp "$work/delta.hva" "$work/full.hva"
+```
+
+The full build and the incremental one must have identical bytes.
+See `watch.incremental` in `run.json` and `incremental.targets` in
+`delta.json`. Here is the work on the edited revision.
+
+| Output | Recomputed | Reused | Changed bytes |
+| --- | ---: | ---: | ---: |
+| Frame | 2 pixels | 147,454 pixels | 6 |
+| UTF-8 | 1 cue | 276 cues | 1 |
+| PCM16 stereo | 1 window | 276 windows | 82 |
+
+The track builder produces the original revision once, then applies
+the edit. The right channel changes in 62 of the window's 64 sample
+frames. A changed 16-bit value can change both bytes. Every cue and
+sample still leads to the edited writer, even when its bytes are reused.
+
+Preview the fixed-layout dependencies from the saved result with no VM
+and no encoders. The planner reports a 25-byte cue and 256-byte sample
+window, both derived from record 166.
+
+```sh
+root=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["root_sha256"])' < "$work/delta.json")
+python3 -BS -m hive.incremental "$work/delta.hva" --expect-root "$root" \
+  --source before-commands edited-commands --target before-cues --target before-audio
+```
+
+The check still renders the full frame for comparison, and archive
+publication writes a complete file. The counts measure work avoided
+in the incremental path. If record counts differ, build the tracks
+without `--incremental`. See [the incremental decision](adr/0050-incremental-motion.md)
+for the distinction between fixed records and moving pixels.
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).
