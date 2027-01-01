@@ -359,6 +359,47 @@ a fresh destination to include the forwarding caller. Keep the approved
 root separately when transferring a capture. See [the writer mapping
 decision](adr/0048-persistent-writers.md) for scope and limitations.
 
+## Follow a stroke across text, sound and pixels
+
+Start with the [private capture and pin](#trace-pixels-after-the-vm-exits)
+above. The application can stay closed. The following commands use the
+same `work`, `pin`, `NIL_SDK` and `PYTHONPATH` as that example.
+
+```sh
+python3 -IBS tools/motion_tracks.py "$work/tick.hva" --expect-root "$pin" \
+  --hive "$NIL_SDK/hive.zip" -o "$work/tracks.hva" > "$work/tracks.json"
+tracks=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["root_sha256"])' < "$work/tracks.json")
+python3 -BS -m hive.provenance related "$work/tracks.hva" --expect-root "$tracks" \
+  --asset edited-audio --sample 10624 1 \
+  --as edited-cues text --as edited-frame pixel --as edited-audio sample \
+  --as edited-commands x:i32le,y:i32le,width:i32le,rgb:i32le
+```
+
+Each record gets a UTF-8 line and 64 stereo sample frames. At the start
+of that window, the left and right signed 16-bit values divided by 16
+give the stroke's X and Y. This diagnostic signal runs at 8 kHz in
+command order. It has no playback-time relationship to the AVI frame.
+
+For command 166 the right sample changes from 2,720 to 2,736. The edited
+cue reads `x=378 y=171 ×001 #bd9890`. Use `--asset edited-cues --text 166 8 --count 3`
+or `--asset edited-frame --pixel 0 378 171` in place of the audio selector.
+All three find the same writer and its effects. For a fully covered
+stroke try `--asset edited-cues --text 9 0`. The record, cue and sample
+window survive even though there is no final pixel.
+
+Export ordinary files to new paths with the same pin.
+
+```sh
+python3 -BS -m hive.provenance export "$work/tracks.hva" --expect-root "$tracks" \
+  --asset edited-cues -o "$work/edited.txt"
+python3 -BS -m hive.provenance export "$work/tracks.hva" --expect-root "$tracks" \
+  --asset edited-audio -o "$work/edited.wav"
+```
+
+The [offline track decision](adr/0049-motion-tracks.md) covers the
+encoding, limits and interpretation. Keep the full capture private.
+An exported track contains the chosen data without the graph source.
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).
