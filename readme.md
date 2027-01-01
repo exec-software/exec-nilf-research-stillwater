@@ -132,12 +132,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/488684535e529840b92ee351af857c2b0aedcd91/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/7dfb88f2e3013809fca1818c9d3ace7b6dd4759b/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, lazy choices, graph queries,
-source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/488684535e529840b92ee351af857c2b0aedcd91/nilf.units.json)
+source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/7dfb88f2e3013809fca1818c9d3ace7b6dd4759b/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -156,7 +156,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 488684535e529840b92ee351af857c2b0aedcd91
+  git -C ../exec-nilf checkout --detach 7dfb88f2e3013809fca1818c9d3ace7b6dd4759b
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
