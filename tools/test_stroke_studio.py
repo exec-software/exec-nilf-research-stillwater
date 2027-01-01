@@ -12,6 +12,11 @@ import test_pixel_session
 from test_pixel_session import pixel
 from track_session import open_session, request
 
+if __package__:
+    from . import tk_test_support
+else:
+    import tk_test_support
+
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "requires a test display")
 class StudioTests(unittest.TestCase):
@@ -21,12 +26,9 @@ class StudioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            import tkinter as tk
+            cls.app = tk_test_support.application()
         except ImportError as error:
             raise unittest.SkipTest("requires Tk") from error
-        cls.app = tk.Tk()
-        cls.app.withdraw()
-        cls.addClassCleanup(cls.app.destroy)
 
     def setUp(self):
         import tkinter as tk

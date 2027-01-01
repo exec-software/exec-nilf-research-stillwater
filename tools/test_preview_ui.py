@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 if __package__:
-    from . import preview, preview_ui
+    from . import preview, preview_ui, tk_test_support
     from .frame_io import compare_frames
     from .playback import next_seed
     from .preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
@@ -23,6 +23,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import preview
     import preview_ui
+    import tk_test_support
     from frame_io import compare_frames
     from playback import next_seed
     from preview_ui import FOOTER, HEADER, HEIGHT, WIDTH, Preview, Session, read_tga
@@ -333,15 +334,8 @@ class SessionTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "requires a test display")
 class PreviewTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # Keep one Tcl interpreter for key focus and window events across cases.
-        cls.app = tk.Tk()
-        cls.app.withdraw()
-        cls.addClassCleanup(cls.app.destroy)
-
     def setUp(self):
-        self.root = tk.Toplevel(self.app)
+        self.root = tk.Toplevel(tk_test_support.application())
         self.addCleanup(self.root.destroy)
         self.view = Preview(self.root)
         self.tmp = tempfile.TemporaryDirectory()
