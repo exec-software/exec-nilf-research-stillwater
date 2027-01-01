@@ -552,6 +552,38 @@ match `edited-frame` exactly. The original frames remain available.
 See [the editor decision](adr/0052-stroke-studio.md) for capture
 requirements, visibility and session lifetime.
 
+## Check a stroke with native Matrix
+
+Start with the [background capture](#edit-a-stroke-and-inspect-the-pixels)
+above. Keep `work` and its trusted `pin` in the same shell. Use the
+matched Linux SDK, or set `tools` to the extracted NIL AI workload.
+
+```sh
+tools="$NIL_SDK"
+python3 -IBS tools/check_hivepick.py "$work/tick.hva" --expect-root "$pin" \
+  --sdk "$tools" -o "$work/picks" > "$work/checked.json"
+```
+
+The checker compares three revisions against the editor, then writes a
+new directory. Each revision has two HVD1 files, one for the commands
+and one for the displayed pixels. Keep the checked manifest with the
+export. Each file has its own trusted SHA-256. The enclosing capture
+has a separate root.
+
+```sh
+commands=$(python3 -IBS -c 'import json,sys; print(json.load(sys.stdin)["revisions"]["edited"]["commands"]["sha256"])' < "$work/checked.json")
+"$tools/hivepick" owner "$work/picks/edited-commands.hvd" "$commands" 512 288 378 171
+"$tools/hivepick" bytes "$work/picks/edited-commands.hvd" "$commands" 2656 16
+```
+
+The two queries run without Python or a VM once you have the pin.
+Record 166 moves from row 170 to 171. Its 16 bytes start at offset
+2,656. The tag is the color `#bd9890` in decimal. In the manual
+revision the same command moves to row 181, where record 172 paints
+over it. A lookup there returns 172 even though the bytes for record
+166 describe that point. To trace the original VM call, reopen the
+recording in the [stroke editor](#edit-a-stroke-and-inspect-the-pixels).
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).
