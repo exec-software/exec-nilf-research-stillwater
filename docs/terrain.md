@@ -450,6 +450,50 @@ in the incremental path. If record counts differ, build the tracks
 without `--incremental`. See [the incremental decision](adr/0050-incremental-motion.md)
 for the distinction between fixed records and moving pixels.
 
+## Preview stroke edits in one session
+
+Use the `work` directory and `pin` from
+[the incremental check](#rebuild-only-the-affected-ranges). Leave off the
+here-document to enter one JSON object per line interactively. Replies
+are flushed as each command completes. The process starts at revision
+zero and keeps the original tracks open.
+
+```sh
+python3 -IBS tools/track_session.py "$work/tick.hva" --expect-root "$pin" \
+  --hive "$NIL_SDK/hive.zip" -o "$work/session.hva" <<'REQUESTS'
+{"op":"inspect","record":166}
+{"op":"bind","source":"edited","revision":0}
+{"op":"inspect","record":166}
+{"op":"edit","record":166,"y":172,"revision":1}
+{"op":"inspect","record":166}
+{"op":"undo","revision":2}
+{"op":"redo","revision":3}
+{"op":"undo","revision":4}
+{"op":"inspect","record":166}
+{"op":"freeze","revision":5}
+REQUESTS
+cmp "$work/session.hva" "$work/full.hva"
+```
+
+| Record 166 | Y | First right sample | Writer |
+| --- | ---: | ---: | --- |
+| Before | 170 | 2720 | Original visit |
+| Edited recording | 171 | 2736 | Edited visit 293 |
+| Manual edit | 172 | 2752 | Unknown |
+| Final undo | 171 | 2736 | Edited visit 293 |
+
+`edit` accepts any combination of integer `x`, `y`, `width` and `rgb`
+within the stroke bounds. A changed buffer loses writer attribution
+for all its records until you undo or bind a recording. Use `before`
+or `edited` as the source. Send the latest returned revision on every
+operation except `inspect`. Rejected commands return `ok: false` and
+leave the revision unchanged. The limit is 4,096 bytes per line,
+including the newline.
+
+The session previews cues and stereo samples. Both recorded frames
+stay unchanged. Only `freeze` writes to the new path provided at startup.
+EOF discards any unpublished work. See [the session decision](adr/0051-track-sessions.md).
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).

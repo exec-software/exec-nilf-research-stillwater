@@ -2,7 +2,7 @@
 """Extend a pinned Stillwater capture with a command ledger and stereo coordinate trace."""
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from io import BytesIO
 import json
 import os
@@ -18,6 +18,12 @@ STEREO = struct.Struct("<hh")
 RATE = 8000
 FRAMES = 64
 GAINS = tuple(abs(i - FRAMES // 2) - FRAMES // 4 for i in range(FRAMES))
+
+
+def check_stroke(x, y, width, rgb):
+    if (any(type(v) is not int for v in (x, y, width, rgb))
+            or not (0 <= y < 288 and 0 <= x < x + width <= 512 and 0 <= rgb <= 0xffffff)):
+        raise ValueError("invalid Stillwater stroke")
 
 
 def _records(book, revision):
@@ -37,9 +43,8 @@ def _records(book, revision):
                 or len(span["path"]) != 1 or span["path"][0]["length"] % RECORD.size):
             raise ValueError("expected whole commands with direct writers in this revision")
     data = view.read(0, view.size)
-    for x, y, width, color in RECORD.iter_unpack(data):
-        if not (0 <= y < video.height and 0 <= x < x + width <= video.width and 0 <= color <= 0xffffff):
-            raise ValueError("invalid Stillwater stroke")
+    for record in RECORD.iter_unpack(data):
+        check_stroke(*record)
     return [data[i:i + RECORD.size] for i in range(0, len(data), RECORD.size)]
 
 
@@ -66,8 +71,15 @@ def _wave(records):
     return buffer.getvalue()
 
 
-def build_tracks(capture, output, *, expected, incremental=False):
-    """Publish both revisions, optionally reusing the first revision's unchanged ranges."""
+def track_targets():
+    """Use the same encoders for batch builds and persistent previews."""
+    return {"before-cues": ("edited-cues", render_cue),
+            "before-audio": ("edited-audio", render_audio)}
+
+
+@contextmanager
+def open_tracks(capture, *, expected, incremental):
+    """Keep the verified input and generated baseline open for the caller."""
     from hive.archive import DataArchive, pack_chunks
     from hive.provenance import Provenance
     from hive.views import AssetView
@@ -108,17 +120,29 @@ def build_tracks(capture, output, *, expected, incremental=False):
                 book.derive(cues, cue.offset, len(line), **source)
                 book.derive(audio, sample.offset, FRAMES * STEREO.size, **source)
 
+        yield book, tracks
+
+
+def build_tracks(capture, output, *, expected, incremental=False):
+    """Publish both revisions, optionally reusing the first revision's unchanged ranges."""
+    with open_tracks(capture, expected=expected, incremental=incremental) as (book, tracks):
         if incremental:
             from hive.incremental import recompute
 
-            targets = {"before-cues": ("edited-cues", render_cue),
-                       "before-audio": ("edited-audio", render_audio)}
             with recompute(book, sources={"before-commands": "edited-commands"},
-                           targets=targets) as (child, report):
+                           targets=track_targets()) as (child, report):
                 receipt = dict(child.save(output), incremental=report)
         else:
             receipt = book.save(output)
         return dict(receipt, parent_root_sha256=expected, tracks=tracks)
+
+
+def load_library(library):
+    sdk = Path(os.environ.get("NIL_SDK") or Path(__file__).resolve().parent)
+    library = library or sdk / "hive.zip"
+    if not library.is_file():
+        raise ValueError("supply --hive /path/to/hive.zip from the NIL SDK")
+    sys.path.insert(0, str(library.resolve()))
 
 
 def main(argv=None):
@@ -131,11 +155,7 @@ def main(argv=None):
                         help="recompute only edited commands when both revisions have equal command counts")
     args = parser.parse_args(argv)
     try:
-        sdk = Path(os.environ.get("NIL_SDK") or Path(__file__).resolve().parent)
-        library = args.hive or sdk / "hive.zip"
-        if not library.is_file():
-            raise ValueError("supply --hive /path/to/hive.zip from the NIL SDK")
-        sys.path.insert(0, str(library.resolve()))
+        load_library(args.hive)
         result = build_tracks(args.capture, args.output, expected=args.expect_root, incremental=args.incremental)
         print(json.dumps(result, sort_keys=True))
         return 0
