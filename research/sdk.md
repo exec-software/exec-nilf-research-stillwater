@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/ef5f716239460d876719c42ce412746009bb79b6)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/840ba443021641ac99bd4d358423e3f95dfed047)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -23,6 +23,13 @@ The [offline writer trace](../docs/terrain.md#trace-pixels-after-the-vm-exits)
 uses `compare_visits(..., retain=True)` to keep the edited reference in
 the same run. `hive.provenance` reopens the saved pixels and commands.
 It lists observed writes and reports gaps when no writer was recorded.
+
+[Offline media tracks](../docs/terrain.md#follow-a-stroke-across-text-sound-and-pixels)
+use `Provenance.fork()` to add a cue sheet and a stereo diagnostic track
+to a new capture. `book.related` follows a selection to all of its
+writers' recorded effects. Specify a coordinate format for any output
+you want to navigate. `AssetView.at` identifies the scalar containing
+a byte and returns `None` for headers, padding and line breaks.
 
 The [production preview](../docs/adr/0040-production-reload.md) passes
 `production=True` to `LiveSession` through Djinn. The [palette driver](../tools/author_palette.py)

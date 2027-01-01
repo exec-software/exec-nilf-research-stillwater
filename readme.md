@@ -92,6 +92,10 @@ Save the two frames, drawing records, source revisions and visit evidence
 in a single private capture. Look up a pixel or follow a visit forward to
 its recorded output using the SDK alone.
 
+[Follow the same stroke across text, sound and pixels](docs/terrain.md#follow-a-stroke-across-text-sound-and-pixels).
+Pick a cue or a stereo sample and find the graph visit that wrote its
+drawing record. Even commands hidden by later strokes remain inspectable.
+
 The [motion profiler](docs/terrain.md#profile-the-animation) traced the
 cost of writing checked drawing records to the foreground scan. Flushing
 spans only at obstructions and the clipped edge cut VM instructions by
@@ -154,12 +158,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/1aa5e51691e8e36d94f3dccc4c02436d992a81d6/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/0d3457ff8d31509f1fad5ac364ac1c27cc848944/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, strict and lazy conditions,
-graph queries, source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/1aa5e51691e8e36d94f3dccc4c02436d992a81d6/nilf.units.json)
+graph queries, source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/0d3457ff8d31509f1fad5ac364ac1c27cc848944/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -178,7 +182,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 1aa5e51691e8e36d94f3dccc4c02436d992a81d6
+  git -C ../exec-nilf checkout --detach 0d3457ff8d31509f1fad5ac364ac1c27cc848944
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
