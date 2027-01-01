@@ -324,6 +324,41 @@ This mode includes the three selected values in the report. It discards
 the captures after comparison. Add `--chain` to route the same edit
 through two completed helper calls. See [the capture design](adr/0047-motion-watch.md).
 
+## Trace pixels after the VM exits
+
+To keep the evidence from the [water fleck check](#watch-a-water-fleck),
+use `--provenance` with a new file. The capture contains the actual
+original and edited `landscape.hvb` snapshots, visit fingerprints,
+selected input values, command streams and images. Treat it as private
+debugging material. The regular `--watch` still discards these captures.
+
+Run this from the project root with the [matched SDK](../readme.md#build-the-toolchain).
+The second process needs only the SDK library, the saved file and the
+root recorded by the first process.
+
+```sh
+work=$(mktemp -d)
+python3 -IB tools/check_motion.py --provenance "$work/tick.hva" > "$work/receipt.json"
+pin=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["provenance"]["root_sha256"])' < "$work/receipt.json")
+export PYTHONPATH="$NIL_SDK/hive.zip"
+python3 -BS -m hive.provenance verify "$work/tick.hva" --expect-root "$pin"
+python3 -BS -m hive.provenance trace "$work/tick.hva" --expect-root "$pin" \
+  --asset edited-frame --pixel 0 378 171
+```
+
+The three BGR bytes at offset 264,022 came from record 166 in
+`edited-commands` at offset 2,656. Its row field starts at 2,660.
+The writer was visit 293 of `stroke` in warm frame 2, called from
+`motion` node 159 in generation 2. Pixel coordinates use the single
+stored frame, numbered 0. The visit stream numbers frames and hits from 1.
+
+Try `--asset before-frame --pixel 0 378 170` for the original write.
+At the same coordinate in `edited-frame` the background has no observed
+motion writer. Expect `unknown`. Add `--chain` to the capture command with
+a fresh destination to include the forwarding caller. Keep the approved
+root separately when transferring a capture. See [the writer mapping
+decision](adr/0048-persistent-writers.md) for scope and limitations.
+
 ## Profile the animation
 
 Select the [pinned Djinn package](../readme.md#build-the-toolchain).

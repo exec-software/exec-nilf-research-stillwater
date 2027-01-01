@@ -216,13 +216,14 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
 
 
 def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False,
-          chain=False, watch=False):
+          chain=False, watch=False, provenance=None):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
     terrain = ROOT / "code/terrain"
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
+    watch = watch or provenance is not None
     if watch:
         from motion_watch import meter, read_capture, verify_watch
         files["meter.hvb"] = meter()
@@ -275,9 +276,11 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
         if row not in node["inputs"]:
             raise ValueError("Expected stroke to read the row on entry")
 
-        def capture(reference=None):
+        def capture(reference=None, *, retain=False):
             if all_visits and reference is not None:
-                report = compare_visits(live.vm, reference, max_differences=1, details=details or watch, timeout=120)
+                recording = {"retain": True} if retain else {}
+                report = compare_visits(live.vm, reference, max_differences=1,
+                                        details=details or watch, timeout=120, **recording)
             else:
                 record = capture_visits if all_visits else capture_trace
                 report = record(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
@@ -293,7 +296,9 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
         before = capture()
         candidate = move_fleck(scene, all_visits=all_visits, target_name=target_name)
         live.push(LANDSCAPE, candidate, timeout=360)
-        edited = capture(before)
+        if provenance is not None and bytes(live.source(LANDSCAPE)) != bytes(candidate):
+            raise RuntimeError("The active landscape differs from the edited snapshot")
+        edited = capture(before, retain=provenance is not None)
         live.restore(initial["generation"], timeout=360)
         restored = capture(before)
         if live.vm.pid != initial["pid"]:
@@ -309,6 +314,11 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
                 cursor = scene.parameters("stroke").index("at") + 1
                 result["watch"] = verify_watch(Path(folder), captures, before,
                                                edited["differences"][0], cursor, row)
+                if provenance is not None:
+                    from motion_watch import save_provenance
+                    result["provenance"] = save_provenance(
+                        Path(folder), provenance, result["watch"], result["change"]["frame"], cursor, row,
+                        (before, bytes(scene)), (edited["reference"], bytes(candidate)))
             return result
         compare_probes(restored, before)
         try:
@@ -339,6 +349,8 @@ if __name__ == "__main__":
                         help="trace the changed row to its caller and verify the edit (implies --all-visits)")
     parser.add_argument("--watch", action="store_true",
                         help="connect the changed visit to its stroke data and displayed pixels (implies --explain)")
+    parser.add_argument("--provenance", type=Path, metavar="OUTPUT.hva",
+                        help="save private snapshots and writer evidence for offline tracing (implies --watch)")
     parser.add_argument("--nested", action="store_true",
                         help="trace the row through a temporary forwarding function (implies --explain)")
     parser.add_argument("--arithmetic", action="store_true",

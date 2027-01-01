@@ -1,7 +1,9 @@
 # Copyright (C) MMVIII - MMXXVI Execute Software. All rights reserved.
 """Connect a live stroke probe to the emitted record and the pixels it paints."""
 
+from collections import defaultdict
 from contextlib import ExitStack
+from itertools import groupby
 import struct
 
 from frame_io import WIDTH, HEIGHT
@@ -114,3 +116,77 @@ def verify_watch(folder, captures, before, change, cursor, row):
         if pixels[0]["before"]["value"] != f"{rgb:06x}" or pixels[1]["after"]["value"] != f"{rgb:06x}":
             raise RuntimeError("The visible fleck does not have the emitted color")
         return dict(tick=3, cursor=index * 4, record=index, field=field, pixels=pixels, restored=True)
+
+
+def _command_runs(cursors, count):
+    """Map one-based visit numbers to disjoint [start, stop) i32 cursor ranges."""
+    if not cursors or cursors[0] != 0:
+        raise RuntimeError("The first stroke did not start at cursor zero")
+    for hit, start in enumerate(cursors, 1):
+        stop = cursors[hit] if hit < len(cursors) else count * 4
+        if (type(start) is not int or type(stop) is not int or start % 4 or stop % 4
+                or not 0 <= start <= stop <= count * 4):
+            raise RuntimeError("Invalid or unresolved stroke cursor interval")
+        if stop > start:
+            yield hit, start, stop
+
+
+def _visible_spans(records):
+    """Mirror raster::stamp in submission order. Later commands cover earlier pixels."""
+    rows = defaultdict(lambda: [None] * WIDTH)
+    for index, (x, y, width, rgb) in enumerate(records):
+        if not (0 <= y < HEIGHT and 0 <= x < x + width <= WIDTH and 0 <= rgb <= 0xFFFFFF):
+            raise RuntimeError("Invalid visible stroke dimensions or color")
+        rows[y][x:x + width] = [index] * width
+    for y in sorted(rows):
+        x = 0
+        for owner, pixels in groupby(rows[y]):
+            width = sum(1 for _ in pixels)
+            if owner is not None:
+                yield owner, x, y, width
+            x += width
+
+
+def save_provenance(folder, destination, watch, frame, cursor, row, before, edited):
+    """Seal the two verified snapshots and the evidence for every observed write."""
+    from hive import VisitIndex
+    from hive.archive import DataArchive
+    from hive.provenance import Provenance
+    from hive.views import AssetView
+
+    book = Provenance()
+    cursor, row = str(cursor), str(row)
+    with ExitStack() as stack:
+        for revision, side, (reference, source) in (("before", "before", before), ("edited", "after", edited)):
+            command_name, picture_name = revision + "-commands", revision + "-frame"
+
+            def asset(name, selection):
+                path = folder / (name + ".hva")
+                archive = stack.enter_context(DataArchive.open(path, expected=selection[side]["root_sha256"]))
+                view = AssetView(archive)
+                book.asset(name, view)
+                return view
+
+            commands = asset(command_name, watch["field"])
+            picture = asset(picture_name, watch["pixels"][0])
+            book.visits(revision, reference, source=source)
+            records = list(RECORD.iter_unpack(commands.read(0, commands.size)))
+            # The cursor is in i32 units. Validate every visit, including those that
+            # contributed no records. The final stop is the captured used length.
+            cursors = VisitIndex(reference).resolve(frame, cursor, range(0, len(records) * 4 + 1, 4))
+            for hit, start, stop in _command_runs(cursors, len(records)):
+                y = records[start // 4][1]
+                if any(record[1] != y for record in records[start // 4:stop // 4]):
+                    raise RuntimeError("Split stroke emitted commands on different rows")
+                following = {cursor: stop} if hit < len(cursors) else None
+                book.record(command_name, start * 4, (stop - start) * 4, visits=revision, frame=frame,
+                            hit=hit, values={cursor: start, row: y}, following=following)
+
+            for index, x, y, width in _visible_spans(records):
+                offset = picture.pixel(0, x, y).offset
+                color = records[index][3].to_bytes(3, "little")
+                if picture.read(offset, width * 3) != color * width:
+                    raise RuntimeError("Final pixels disagree with the last visible stroke")
+                book.derive(picture_name, offset, width * 3, source=command_name,
+                            source_offset=index * RECORD.size, source_length=RECORD.size)
+        return book.save(destination)
