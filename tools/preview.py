@@ -33,7 +33,36 @@ def launch(project, frame, seed, camera, scale, *, djinn=None, production=False)
     )
 
 
-def observations(session, frame, scale, timeout=0, *, display=None, reference=None):
+class FrameGraphs:
+    """Keep one previous graph in memory and publish each completed raster once."""
+
+    def __init__(self, directory, pixel=None):
+        self.directory = Path(directory)
+        self.directory.mkdir(mode=0o700)
+        self.pixel = pixel
+        self.previous = None
+
+    def capture(self, data, scale, generation, run):
+        # launch() has selected the SDK. Plain previews work with older SDKs.
+        try:
+            from hive.data import DataGraph
+        except ImportError as exc:
+            raise RuntimeError("--data-graphs requires a NIL SDK with hive.data") from exc
+        if any(type(n) is not int or n < 1 for n in (generation, run)):
+            raise ValueError("Expected positive generation and run numbers")
+        graph = DataGraph.bgr24(WIDTH * scale, HEIGHT * scale, data[18:])
+        result = graph.summary()
+        if self.previous is not None:
+            result["previous_sha256"] = self.previous.sha256
+            result["diff"] = self.previous.diff(graph, limit=16)
+        if self.pixel is not None:
+            result["pixel"] = graph.pixel(*self.pixel)
+        result["path"] = str(graph.save(self.directory / f"g{generation}-r{run}.hvd"))
+        self.previous = graph
+        return result
+
+
+def observations(session, frame, scale, timeout=0, *, display=None, reference=None, graphs=None):
     """Deliver a frame only once the renderer has reached its next boundary."""
     event = session.read(timeout)
     if event is None:
@@ -58,13 +87,15 @@ def observations(session, frame, scale, timeout=0, *, display=None, reference=No
         result["comparison"] = {"reference_sha256": hashlib.sha256(reference).hexdigest(),
                                 "changed_pixels": delta.changed, "total_pixels": WIDTH * HEIGHT,
                                 "bounds": delta.bounds}
+    if graphs is not None:
+        result["data_graph"] = graphs.capture(data, scale, result["generation"], result["run"])
     yield result
 
 
-def headless(session, frame, scale, limit, reference=None, *, play=None):
+def headless(session, frame, scale, limit, reference=None, *, play=None, graphs=None):
     seen = 0
     while not session.done:
-        for event in observations(session, frame, scale, 0.25, reference=reference):
+        for event in observations(session, frame, scale, 0.25, reference=reference, graphs=graphs):
             kind = event["event"]
             if play and kind == "frame":
                 event["seed"], event["camera"] = play
@@ -139,6 +170,10 @@ def main(argv=None):
     parser.add_argument("--frames", type=int, help="stop after N completed frames in headless mode")
     parser.add_argument("--compare", type=Path, metavar="FRAME.tga",
                         help="pin a Stillwater frame before starting the VM")
+    parser.add_argument("--data-graphs", type=Path, metavar="NEW_DIR",
+                        help="save each headless frame as a Hivemind data graph in a new directory")
+    parser.add_argument("--pixel", type=int, nargs=2, metavar=("X", "Y"),
+                        help="trace a zero-based output pixel in each saved data graph")
     args = parser.parse_args(argv)
     if not (0 <= args.seed <= 9999 and -128 <= args.camera <= 128):
         parser.error("seed must be 0..9999 and camera must be -128..128")
@@ -146,9 +181,18 @@ def main(argv=None):
         parser.error("--frames requires --headless and a positive count")
     if args.play and args.headless and args.frames is None:
         parser.error("--headless --play requires --frames")
+    if args.data_graphs is not None and not args.headless:
+        parser.error("--data-graphs requires --headless")
+    if args.pixel is not None:
+        if args.data_graphs is None:
+            parser.error("--pixel requires --data-graphs")
+        x, y = args.pixel
+        if not (0 <= x < WIDTH * args.scale and 0 <= y < HEIGHT * args.scale):
+            parser.error("--pixel must be inside the scaled output frame")
     frame = ROOT / "artifacts/live.tga"
     try:
         reference = read_frame(args.compare) if args.compare is not None else None
+        graphs = FrameGraphs(args.data_graphs, args.pixel) if args.data_graphs is not None else None
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     root = None
@@ -170,7 +214,7 @@ def main(argv=None):
         with launch(ROOT, frame, args.seed, args.camera, args.scale, production=args.production) as session:
             if args.headless:
                 play = (args.seed, args.camera) if args.play else None
-                return headless(session, frame, args.scale, args.frames, reference, play=play)
+                return headless(session, frame, args.scale, args.frames, reference, play=play, graphs=graphs)
             return desktop(root, session, frame, args.scale, view)
     except KeyboardInterrupt:
         return 0

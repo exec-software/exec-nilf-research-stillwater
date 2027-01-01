@@ -60,6 +60,46 @@ TGA. Add `--compare` to track changes against one saved reference.
 The live inspector renders a complete landscape per seed. Use the
 [native canvas](../mobile/readme.md) for motion within a landscape.
 
+### Trace a pixel across live frames
+
+Capture the first two seeds and export the first frame after the second
+has replaced the live TGA. The example uses `jq` to read the preview log.
+
+```sh
+NIL_SDK="$(python3 -I tools/nil_paths.py)" && export NIL_SDK
+work="$(mktemp -d)"
+python3 -IB tools/preview.py --headless --play --frames 2 --scale 2 \
+  --data-graphs "$work/frames" --pixel 512 288 > "$work/events.ndjson"
+jq 'select(.event == "frame") | {generation, run, data_graph}' "$work/events.ndjson"
+pin="$(jq -r 'select(.event == "frame" and .run == 1) | .data_graph.sha256' "$work/events.ndjson")"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -B -m hive.data export \
+  "$work/frames/g1-r1.hvd" --expect "$pin" --format png -o "$work/first.png"
+next_pin="$(jq -r 'select(.event == "frame" and .run == 2) | .data_graph.sha256' "$work/events.ndjson")"
+PYTHONPATH="$NIL_SDK/hive.zip" python3 -B -m hive.data replay \
+  "$work/frames/g1-r1.hvd" "$work/frames/g1-r2.hvd" --pixel 512 288 \
+  --expect "$pin" --expect-other "$next_pin"
+```
+
+The replay command opens a separate probe VM with a fixed Hivemind
+reader. It samples the original, rejects the second frame under the
+original pin, samples the approved revision and restores the first.
+All four runs share one code generation.
+
+Each `frame` event now includes a `data_graph` object. Its SHA-256 covers
+the whole HVD1 file. The outer event still identifies the TGA. One span
+represents one row of the scaled image. Equal rows can share a payload.
+The optional `--pixel X Y` uses zero-based coordinates from the top left.
+`pixel.offset` counts bytes from the start of the unpacked BGR raster.
+`pixel.wire_offset` points to the blue byte in the saved graph. `pixel.rgb`
+gives the color as six hex digits in display order.
+
+From the second frame onward, `previous_sha256` identifies the prior graph
+and `diff` counts changed rows, listing the first 16. A rejected edit leaves
+the previous graph in place. The capture directory must be new and its
+parent must exist. Use `--frames` to bound disk use. If you need to verify
+the capture later, keep the event log in a trusted location separate from
+the files it describes.
+
 ### Compare two frames
 
 Press **P** to keep the displayed frame, then change the controls or save
@@ -84,8 +124,8 @@ once if any channel changes. The logical grid is always 512 × 288. The
 comparison samples the top-left pixel of each repeated square at 2× and 3×.
 Bounds are `[left, top, right, bottom]` with the right and bottom edges
 excluded. They are `null` for identical images. The example changes 89,116
-of 147,456 pixels in `[0, 7, 512, 288]`. Without `--compare`, the JSON
-format stays unchanged.
+of 147,456 pixels in `[0, 7, 512, 288]`. Only `--compare` adds the
+`comparison` field.
 
 ### Watch sources directly
 
