@@ -17,6 +17,7 @@ RECORD = struct.Struct("<4i")
 STEREO = struct.Struct("<hh")
 RATE = 8000
 FRAMES = 64
+GAINS = tuple(abs(i - FRAMES // 2) - FRAMES // 4 for i in range(FRAMES))
 
 
 def _records(book, revision):
@@ -35,29 +36,38 @@ def _records(book, revision):
         if (not span["writer"] or span["writer"]["visits"] != revision
                 or len(span["path"]) != 1 or span["path"][0]["length"] % RECORD.size):
             raise ValueError("expected whole commands with direct writers in this revision")
-    records = list(RECORD.iter_unpack(view.read(0, view.size)))
-    for x, y, width, color in records:
+    data = view.read(0, view.size)
+    for x, y, width, color in RECORD.iter_unpack(data):
         if not (0 <= y < video.height and 0 <= x < x + width <= video.width and 0 <= color <= 0xffffff):
             raise ValueError("invalid Stillwater stroke")
-    return records
+    return [data[i:i + RECORD.size] for i in range(0, len(data), RECORD.size)]
+
+
+def render_cue(record):
+    """One UTF-8 cue without its separator."""
+    x, y, width, rgb = RECORD.unpack(record)
+    return f"x={x:03} y={y:03} ×{width:03} #{rgb:06x}".encode("utf-8")
+
+
+def render_audio(record):
+    """One bipolar triangle. The first stereo pair encodes X and Y scaled by 16."""
+    x, y, _, _ = RECORD.unpack(record)
+    return b"".join(STEREO.pack(g * x, g * y) for g in GAINS)
 
 
 def _wave(records):
-    # One bipolar triangle per record. At the first sample the exact coordinates
-    # are (left / 16, right / 16). This clock follows command order, not video time.
+    # This clock follows command order, independent of video time.
     buffer = BytesIO()
     with wave.open(buffer, "wb") as audio:
         audio.setnchannels(2)
         audio.setsampwidth(2)
         audio.setframerate(RATE)
-        gains = [abs(i - FRAMES // 2) - FRAMES // 4 for i in range(FRAMES)]
-        audio.writeframes(b"".join(STEREO.pack(g * x, g * y)
-                                   for x, y, _, _ in records for g in gains))
+        audio.writeframes(b"".join(map(render_audio, records)))
     return buffer.getvalue()
 
 
-def build_tracks(capture, output, *, expected):
-    """Publish a new capture. Leave the source, line breaks and WAV headers untouched."""
+def build_tracks(capture, output, *, expected, incremental=False):
+    """Publish both revisions, optionally reusing the first revision's unchanged ranges."""
     from hive.archive import DataArchive, pack_chunks
     from hive.provenance import Provenance
     from hive.views import AssetView
@@ -76,23 +86,39 @@ def build_tracks(capture, output, *, expected):
             book.asset(name, view)
             return view
 
+        buffers = {rev: _records(parent, rev) for rev in ("before", "edited")}
+        if incremental and len(buffers["before"]) != len(buffers["edited"]):
+            raise ValueError("incremental tracks require equal command counts")
+
         tracks = {}
-        for revision in ("before", "edited"):
-            records = _records(parent, revision)
-            lines = [f"x={x:03} y={y:03} ×{width:03} #{rgb:06x}" for x, y, width, rgb in records]
+        for revision, records in buffers.items():
             cues, audio = revision + "-cues", revision + "-audio"
-            text = asset(cues, ("\n".join(lines) + "\n").encode("utf-8"))
+            tracks[revision] = dict(cues=cues, audio=audio, records=len(records),
+                                    rate=RATE, frames_per_record=FRAMES)
+            if incremental and revision == "edited":
+                continue
+            lines = list(map(render_cue, records))
+            text = asset(cues, b"\n".join(lines) + b"\n")
             sound = asset(audio, _wave(records))
             for i, line in enumerate(lines):
                 source = dict(source=revision + "-commands", source_offset=i * RECORD.size,
                               source_length=RECORD.size)
-                cue = text.text(i, 0, len(line))
+                cue = text.text(i, 0)
                 sample = sound.sample(i * FRAMES, 0)
-                book.derive(cues, cue.offset, len(cue.raw), **source)
+                book.derive(cues, cue.offset, len(line), **source)
                 book.derive(audio, sample.offset, FRAMES * STEREO.size, **source)
-            tracks[revision] = dict(cues=cues, audio=audio, records=len(records),
-                                    rate=RATE, frames_per_record=FRAMES)
-        return dict(book.save(output), parent_root_sha256=expected, tracks=tracks)
+
+        if incremental:
+            from hive.incremental import recompute
+
+            targets = {"before-cues": ("edited-cues", render_cue),
+                       "before-audio": ("edited-audio", render_audio)}
+            with recompute(book, sources={"before-commands": "edited-commands"},
+                           targets=targets) as (child, report):
+                receipt = dict(child.save(output), incremental=report)
+        else:
+            receipt = book.save(output)
+        return dict(receipt, parent_root_sha256=expected, tracks=tracks)
 
 
 def main(argv=None):
@@ -101,6 +127,8 @@ def main(argv=None):
     parser.add_argument("--expect-root", required=True, help="trusted SHA-256 root of the input capture")
     parser.add_argument("-o", "--output", type=Path, required=True, help="new capture path")
     parser.add_argument("--hive", type=Path, help="SDK hive.zip (default NIL_SDK or beside this script)")
+    parser.add_argument("--incremental", action="store_true",
+                        help="recompute only edited commands when both revisions have equal command counts")
     args = parser.parse_args(argv)
     try:
         sdk = Path(os.environ.get("NIL_SDK") or Path(__file__).resolve().parent)
@@ -108,7 +136,7 @@ def main(argv=None):
         if not library.is_file():
             raise ValueError("supply --hive /path/to/hive.zip from the NIL SDK")
         sys.path.insert(0, str(library.resolve()))
-        result = build_tracks(args.capture, args.output, expected=args.expect_root)
+        result = build_tracks(args.capture, args.output, expected=args.expect_root, incremental=args.incremental)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
