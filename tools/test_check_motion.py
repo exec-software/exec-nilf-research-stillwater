@@ -14,6 +14,12 @@ from nil_paths import ROOT, hive_path, sdk_root
 
 
 class WriterMap(unittest.TestCase):
+    def test_background_requires_capture_destination(self):
+        result = subprocess.run([sys.executable, "-I", ROOT / "tools/check_motion.py", "--with-background"],
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"--with-background requires --provenance", result.stderr)
+
     def test_clipped_and_split_writes(self):
         from motion_watch import _command_runs, _visible_spans
         # Hits 1 and 3 emit nothing. Hit 2 emits two records and the last hit one.
@@ -133,6 +139,7 @@ class MotionTrace(unittest.TestCase):
             path = Path(tmp) / "tick.hva"
             report = self.check_motion("--incremental", "--chain", "--provenance", path)
             self.assertTrue(path.is_file())
+            self.assertEqual(report["provenance"]["assets"], 4)
             watch = report["watch"]
             stats = watch["incremental"]
             self.assertEqual(stats["frame_pixels"], 512 * 288)
@@ -144,12 +151,37 @@ class MotionTrace(unittest.TestCase):
             self.assertEqual(stats["changed_segments"], 1)
             self.assertEqual(stats["root_sha256"], watch["pixels"][0]["after"]["root_sha256"])
 
+    def test_capture_shared_background(self):
+        from motion_watch import FRAME_BYTES, RECORD, WIDTH
+
+        with tempfile.TemporaryDirectory(prefix="motion background ") as tmp:
+            path = Path(tmp) / "tick.hva"
+            report = self.check_motion("--with-background", "--provenance", path)
+            self.assertIn("incremental", report["watch"])
+            self.assertEqual(report["provenance"]["assets"], 5)
+            sys.path.insert(0, str(hive_path(sdk_root())))
+            self.addCleanup(sys.path.pop, 0)
+            from hive.provenance import Provenance
+
+            with Provenance.open(path, expected=report["provenance"]["root_sha256"]) as book:
+                background = book.view("background")
+                self.assertEqual(background.size, FRAME_BYTES)
+                self.assertEqual(book.explain("background", 0, FRAME_BYTES)["status"], "unknown")
+                for revision in ("before", "edited"):
+                    pixels = bytearray(background.read(0, FRAME_BYTES))
+                    commands = book.view(revision + "-commands")
+                    for x, y, width, rgb in RECORD.iter_unpack(commands.read(0, commands.size)):
+                        start = 3 * (y * WIDTH + x)
+                        pixels[start:start + 3 * width] = rgb.to_bytes(3, "little") * width
+                    self.assertEqual(bytes(pixels), book.view(revision + "-frame").frame(0).raw())
+
     def test_reopen_pixel_writers(self):
         from motion_watch import LAYOUT, RECORD
 
         with tempfile.TemporaryDirectory(prefix="stillwater trace ") as tmp:
             path = Path(tmp) / "tick.hva"
             report = self.check_motion("--provenance", path)
+            self.assertEqual(report["provenance"]["assets"], 4)
             # The capture process and its private VM have exited. Read just the file.
             sys.path.insert(0, str(hive_path(sdk_root())))
             from hive.provenance import Provenance
