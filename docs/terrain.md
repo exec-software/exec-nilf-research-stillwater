@@ -460,6 +460,44 @@ their own backgrounds and masks. Five workers compare those pixels and
 then the length and contents of every stroke buffer for ticks 0 through
 9,504. Each reports either a count or the first mismatch in that view.
 
+## Replay a terrain update
+
+Use the [matched SDK](../readme.md#build-the-toolchain) and a checkout
+containing the previous revision. From the Stillwater root, run
+
+```sh
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  git show 119fcdea5e4ed447cfdca88ac6704b37055f3af2:code/terrain/main.hvb > "$tmp/before.hvb"
+  python3 -IB tools/verify_conditions.py "$tmp/before.hvb"
+)
+```
+
+The script runs the supplied graph with the current scene dependencies.
+Only use a trusted baseline. It starts the seed 37 scene at camera 0 and
+scale 1, repeats the frame, replaces `main.hvb` in memory and restores
+the original snapshot. The four frames must come from one VM. Each must
+write a fresh copy of the reference TGA. The JSON records the generation
+and run for each frame, the image digest and the profile differences.
+
+| VM instructions | Previous | Updated | Saved |
+| --- | ---: | ---: | ---: |
+| `terrain` | 3,792,768 | 3,636,531 | 156,237 |
+| `reflection` | 1,641,840 | 1,581,129 | 60,711 |
+| `elevation` | 1,603,613 | 1,553,123 | 50,490 |
+| Warm live frame | 31,775,365 | 31,507,927 | 267,438 |
+| Standalone render | 31,775,538 | 31,508,100 | 267,438 |
+
+The first three rows account for the entire saving in either mode.
+The live comparison skips startup. Its 224,580 calls to 29 named targets
+stayed the same, and restoring the snapshot recovered the old counts.
+The standalone render includes startup and made 224,585 calls to 31
+named targets in both versions. These are VM counts. They do not measure
+elapsed time. [ADR 0045](adr/0045-strict-conditions.md) explains why the
+frame loop stays unchanged.
+
 ## Profile the image writer
 
 The same `save` signature can use the original per-pixel graph or the
@@ -481,9 +519,9 @@ the same inputs, header, output path and atomic file operation.
 
 | Scale | Full frame with pixel loop | Full frame with packer | Fewer VM instructions |
 | --- | ---: | ---: | ---: |
-| 1× | 48,016,137 | 31,775,538 | 33.8% |
-| 2× | 96,697,089 | 31,775,562 | 67.1% |
-| 3× | 177,818,338 | 31,775,563 | 82.1% |
+| 1× | 47,748,699 | 31,508,100 | 34.0% |
+| 2× | 96,429,651 | 31,508,124 | 67.3% |
+| 3× | 177,550,900 | 31,508,125 | 82.3% |
 
 At each scale the new `save` graph executes 740 instructions. The packer
 still writes three bytes per output pixel. Its internal work is invisible
@@ -508,8 +546,8 @@ python3 -IB tools/profile_fills.py --pairs 4
 | --- | ---: | ---: | ---: |
 | Rectangle graph | 53,834,330 | 27,156,312 | 9,892,866 |
 | Atmosphere | 3,817,415 | 277,319 | 277,319 |
-| Remaining work | 21,605,353 | 21,605,353 | 21,605,353 |
-| Full frame | 79,257,098 | 49,038,984 | 31,775,538 |
+| Remaining work | 21,337,915 | 21,337,915 | 21,337,915 |
+| Full frame | 78,989,660 | 48,771,546 | 31,508,100 |
 
 The runtime still writes every selected pixel. The optional `--pairs`
 measurement alternates unprofiled binary NIL runs, checks each output
