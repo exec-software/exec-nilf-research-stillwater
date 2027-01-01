@@ -76,6 +76,12 @@ The terrain now reuses Boolean values it has already computed. That saves
 to watch one VM redraw the scene, accept the new code and restore the
 old code. Every frame must match the reference image byte for byte.
 
+[Archive all 90 frames](docs/terrain.md#archive-the-animation) to
+inspect original colors at any tick captured by the animation. The
+native image at frame 20, pixel `(144, 81)` is `#f39880`. The shared
+GIF palette displays `#f29780` there. The archive keeps the full RGB
+value and can export a single frame or recover the complete AVI.
+
 The [motion profiler](docs/terrain.md#profile-the-animation) traced the
 cost of writing checked drawing records to the foreground scan. Flushing
 spans only at obstructions and the clipped edge cut VM instructions by
@@ -138,12 +144,12 @@ frames matched the previous SDK byte for byte.
 
 Use x86-64 Linux with Git, a C++17 compiler, CMake 3.21 or later, Ninja,
 Python 3.12 or later and LLVM 18 development files. See the
-[framework setup guide](https://github.com/exec-software/exec-nilf/blob/24b07c6c772a4bb440fedd5661bf92fbbc0b9f70/docs/getting-started/index.md)
+[framework setup guide](https://github.com/exec-software/exec-nilf/blob/cba3363c29ba9625f7a909fa04843cd1c3d2dd4f/docs/getting-started/index.md)
 for system packages. The interactive landscape uses Python's Tk bindings.
 The postcard editor requires GTK4 and a graphical session.
 
 This revision uses Hivemind's kernel builders, strict and lazy conditions,
-graph queries, source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/24b07c6c772a4bb440fedd5661bf92fbbc0b9f70/nilf.units.json)
+graph queries, source maps and live profiles. The [source inventory](https://github.com/exec-software/exec-nilf/blob/cba3363c29ba9625f7a909fa04843cd1c3d2dd4f/nilf.units.json)
 pins 21 Git submodules, including the compiler, interpreter, standard library,
 Hivemind and profiler. Build them together with Stillwater's Djinn driver. The
 [previous patches](docs/adr/0008-framework-source-units.md) are historical.
@@ -162,7 +168,7 @@ the pinned components and let Djinn build and stage the host tools.
 (
   set -e
   git clone --no-checkout https://github.com/exec-software/exec-nilf.git ../exec-nilf
-  git -C ../exec-nilf checkout --detach 24b07c6c772a4bb440fedd5661bf92fbbc0b9f70
+  git -C ../exec-nilf checkout --detach cba3363c29ba9625f7a909fa04843cd1c3d2dd4f
   git -C ../exec-nilf submodule update --init --recursive
   .execute/djinn.an package --project ../exec-nilf
 )
