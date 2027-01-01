@@ -2,6 +2,7 @@
 """Catch a one-pixel water edit in the second warm frame of a live animation."""
 
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import sys
@@ -215,18 +216,24 @@ def _verify_explanation(explanation, scene, candidate, row, target, target_name,
 
 
 def check(*, details=False, all_visits=False, explain=False, nested=False, arithmetic=False, returns=False,
-          chain=False):
+          chain=False, watch=False):
     from profile_motion import SDK, STDLIB, main
     from hive import LiveBuffer, ProbeMismatch, capture_trace, compare_probes, link, module, unit
 
     terrain = ROOT / "code/terrain"
     files = {path.name: path.read_bytes() for path in terrain.iterdir()
              if path.suffix in (".hvb", ".ny", ".matrix") and path.name != "main.hvb"}
-    files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
+    if watch:
+        from motion_watch import meter, read_capture, verify_watch
+        files["meter.hvb"] = meter()
+        files["raster.ny"] = (ROOT / "mobile/src/raster.ny").read_bytes()
+        captures = []
+    else:
+        files["meter.hvb"] = unit(module("meter"), link("nil.std.collections"), link("landscape"), main)
     returns = returns or chain
     arithmetic = arithmetic or returns
     nested = nested or arithmetic
-    explain = explain or nested
+    explain = explain or nested or watch
     all_visits = all_visits or explain
     if all_visits:
         from hive import capture_visits, compare_visits
@@ -255,8 +262,11 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
         files[LANDSCAPE] = _nested_scene(files[LANDSCAPE], terrain, SDK, STDLIB,
                                          arithmetic=arithmetic, returns=returns, chain=chain)
         options["caller_depth"] = 2
-    with LiveBuffer("meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts",
-                    stdout_limit=256, **options) as live:
+    scratch = tempfile.TemporaryDirectory(prefix="stillwater-watch-") if watch else nullcontext()
+    with scratch as folder, LiveBuffer(
+        "meter.hvb", files, sdk=SDK, includes=[STDLIB], profile="counts", stdout_limit=256,
+        args=[str(Path(folder) / "tick.bin")] if watch else [], **options,
+    ) as live:
         initial = live.wait(timeout=360)
         scene = live.source(LANDSCAPE)
         # The first stroke operation reads the write cursor and the y coordinate.
@@ -267,13 +277,15 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
 
         def capture(reference=None):
             if all_visits and reference is not None:
-                report = compare_visits(live.vm, reference, max_differences=1, details=details, timeout=120)
+                report = compare_visits(live.vm, reference, max_differences=1, details=details or watch, timeout=120)
             else:
                 record = capture_visits if all_visits else capture_trace
                 report = record(live.vm, source=LANDSCAPE, probe=("stroke", node["id"]),
                                 frames=3, timeout=120)
             if live.vm.run != 4:
                 raise RuntimeError("Expected one warmup and three animation ticks per revision")
+            if watch:
+                captures.append(read_capture(Path(folder) / "tick.bin"))
             return report
 
         # Run one prepares the scene after each revision. Warm runs 2, 3
@@ -293,6 +305,10 @@ def check(*, details=False, all_visits=False, explain=False, nested=False, arith
                 _verify_explanation(explanation, scene, candidate, row, node["id"], target_name,
                                     arithmetic=arithmetic, returns=returns, chain=chain)
                 result["change"]["explanation"] = explanation
+            if watch:
+                cursor = scene.parameters("stroke").index("at") + 1
+                result["watch"] = verify_watch(Path(folder), captures, before,
+                                               edited["differences"][0], cursor, row)
             return result
         compare_probes(restored, before)
         try:
@@ -321,6 +337,8 @@ if __name__ == "__main__":
                         help="move a late fleck and compare every visit to the stroke operation")
     parser.add_argument("--explain", action="store_true",
                         help="trace the changed row to its caller and verify the edit (implies --all-visits)")
+    parser.add_argument("--watch", action="store_true",
+                        help="connect the changed visit to its stroke data and displayed pixels (implies --explain)")
     parser.add_argument("--nested", action="store_true",
                         help="trace the row through a temporary forwarding function (implies --explain)")
     parser.add_argument("--arithmetic", action="store_true",

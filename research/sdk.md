@@ -1,7 +1,7 @@
 # Hivemind
 
 For Stillwater, start with the [pinned framework build](../readme.md#build-the-toolchain).
-The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/cd8b335e6a494b7ab3233becbe9e097bc52ad7f1)
+The [Hivemind unit](https://github.com/exec-software/exec-nilf-hive/tree/55dcb28d85de91d75f18c9ae4c401b8dc70ec2db)
 contains the authoring and live profiling APIs. The two patches in this
 directory document the [earlier toolchain](../docs/adr/0008-framework-source-units.md).
 
@@ -12,6 +12,12 @@ Each selection reports the original bytes and every graph page it touches.
 For an edit, `replace` returns the new archive root. Pass the selection
 from the new view to the original selection's `replay` method to check the
 change, stale-pin refusal and restoration inside one live VM.
+
+The [water fleck watch](../docs/terrain.md#watch-a-water-fleck) uses
+`visit_matches` to check the observed row and write cursor. Then
+`Selection.watch` verifies the drawing record and final displayed
+pixels. The debugger counts visits from one. Asset coordinates and
+record indexes start at zero.
 
 The [production preview](../docs/adr/0040-production-reload.md) passes
 `production=True` to `LiveSession` through Djinn. The [palette driver](../tools/author_palette.py)
